@@ -1,0 +1,232 @@
+// SPDX-FileCopyrightText: 2024-2026 Zach Gastley
+// SPDX-License-Identifier: AGPL-3.0-only
+// The canvas the page opens with: shapes to add, drag, resize and recolor
+// while the line plays them. Where a shape sits is what it plays.
+class Board {
+  static KEY = 'chromesthesia-board';
+  static WIDTH = 1280;
+  static HEIGHT = 720;
+  static BACKGROUND = '#1c2240'; // dark enough that no color is found in it
+  static MOST = 80;
+
+  // Paints that are found as the color they're named after.
+  static PAINTS = {
+    Red: '#e0263a', Orange: '#f58a12', Yellow: '#f6e01c', Green: '#1fa35a', Cyan: '#1fc3d6',
+    Blue: '#1f5fe0', Indigo: '#8a2be2', Violet: '#e02bb0', White: '#f4f4f4',
+  };
+
+  // Outlines in a box from -1 to 1.
+  static KINDS = {
+    circle: (g) => g.arc(0, 0, 1, 0, 7),
+    square: (g) => g.rect(-1, -1, 2, 2),
+    triangle: (g) => { g.moveTo(0, -1); g.lineTo(1, 1); g.lineTo(-1, 1); g.closePath(); },
+    star: (g) => {
+      for (let i = 0; i < 10; i++) {
+        const [r, a] = [i % 2 ? 0.5 : 1, Math.PI * (i / 5 - 0.5)];
+        g.lineTo(r * Math.cos(a), r * Math.sin(a));
+      }
+      g.closePath();
+    },
+    hill: (g) => { g.moveTo(-1, 1); g.bezierCurveTo(-0.45, 1, -0.45, -1, 0, -1); g.bezierCurveTo(0.45, -1, 0.45, 1, 1, 1); g.closePath(); },
+  };
+
+  static START = [
+    ['hill', 330, 640, 330, 100, 'Blue'], ['hill', 960, 610, 330, 130, 'Green'], ['circle', 250, 190, 92, 92, 'Yellow'],
+    ['circle', 120, 440, 46, 46, 'Red'], ['circle', 420, 390, 54, 54, 'Red'], ['circle', 645, 260, 62, 62, 'Red'], ['circle', 850, 350, 50, 50, 'Red'],
+    ['triangle', 530, 130, 75, 72, 'Orange'], ['triangle', 1050, 370, 68, 70, 'Orange'],
+    ['square', 1000, 115, 130, 52, 'Violet'], ['star', 1190, 290, 66, 66, 'Cyan'],
+  ].map(([kind, x, y, w, h, color]) => ({ kind, x, y, w, h, color }));
+
+  // outline is a kind as an SVG path, in the same box.
+  static outline(kind) {
+    return { circle: 'M1 0A1 1 0 1 1 -1 0A1 1 0 1 1 1 0Z', square: 'M-1 -1H1V1H-1Z', triangle: 'M0 -1L1 1H-1Z',
+      star: `M${Array.from({ length: 10 }, (_, i) => { const [r, a] = [i % 2 ? 0.5 : 1, Math.PI * (i / 5 - 0.5)]; return `${r * Math.cos(a)} ${r * Math.sin(a)}`; }).join('L')}Z`,
+      hill: 'M-1 1C-.45 1 -.45 -1 0 -1C.45 -1 .45 1 1 1Z' }[kind];
+  }
+
+  constructor() {
+    this.canvas = Object.assign(document.createElement('canvas'), { width: Board.WIDTH, height: Board.HEIGHT });
+    this.picked = -1;
+    this.past = [];
+    this.song = ''; // the scene this drawing belongs to
+    this.pasts = new Map(); // other songs' undo steps
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(Board.KEY)); } catch { /* none */ }
+    this.shapes = Board.clean(saved) || structuredClone(Board.START);
+    this.paint();
+  }
+
+  // clean checks shapes that came from a link or an old visit.
+  static clean(list) {
+    if (!Array.isArray(list)) return null;
+    const near = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+    return list.slice(0, Board.MOST).flatMap((s) => {
+      if (!s || !Object.hasOwn(Board.KINDS, s.kind) || !Object.hasOwn(Board.PAINTS, s.color)) return [];
+      const shape = { kind: s.kind, color: s.color, x: near(s.x, 0, Board.WIDTH), y: near(s.y, 0, Board.HEIGHT), w: near(s.w, 20, 700), h: near(s.h, 20, 700) };
+      return Object.values(shape).includes(null) ? [] : [Board.sized(shape)];
+    });
+  }
+
+  // sized keeps a shape big enough to be found: thin shapes need more.
+  static sized(s) {
+    const least = { circle: 42, square: 38, triangle: 54, star: 62, hill: 56 }[s.kind];
+    return { ...s, w: Math.max(least, Math.min(640, s.w)), h: Math.max(least, Math.min(360, s.h)) };
+  }
+
+  get current() { return this.shapes[this.picked]; }
+
+  path(s) {
+    const p = new Path2D();
+    const unit = new Path2D();
+    Board.KINDS[s.kind](unit);
+    p.addPath(unit, new DOMMatrix([s.w, 0, 0, s.h, s.x, s.y]));
+    return p;
+  }
+
+  paint() {
+    const g = this.canvas.getContext('2d');
+    g.fillStyle = Board.BACKGROUND;
+    g.fillRect(0, 0, Board.WIDTH, Board.HEIGHT);
+    for (const s of this.shapes) {
+      g.fillStyle = Board.PAINTS[s.color];
+      g.fill(this.path(s));
+    }
+  }
+
+  keep() { try { localStorage.setItem(Board.KEY, JSON.stringify(this.shapes)); } catch { window.platform?.notKept(); } }
+
+  // remember saves the shapes as they are, for undo. Call it before a change.
+  remember() {
+    this.drag = null; // whatever was held may be somewhere else in the list now
+    this.past.push(JSON.stringify(this.shapes));
+    if (this.past.length > 60) this.past.shift();
+  }
+
+  undo() {
+    if (!this.past.length) return;
+    this.drag = null;
+    this.shapes = JSON.parse(this.past.pop());
+    this.picked = -1;
+    this.changed();
+  }
+
+  changed() {
+    this.paint();
+    this.keep();
+    this.onchange?.();
+  }
+
+  // open shows a song's drawing. Undo stays within a song: what it had when
+  // last open is one step back, and other songs keep their own steps.
+  open(shapes, song) {
+    this.remember();
+    if (song !== this.song) {
+      this.pasts.set(this.song, this.past);
+      this.past = this.pasts.get(song) || [];
+      this.song = song;
+    }
+    this.shapes = shapes;
+    while (this.past.at(-1) === JSON.stringify(shapes)) this.past.pop();
+    this.picked = -1;
+    this.changed();
+  }
+
+  renamed(from, to) {
+    if (this.song === from) this.song = to;
+    if (this.pasts.has(from)) { this.pasts.set(to, this.pasts.get(from)); this.pasts.delete(from); }
+  }
+
+  replace(shapes) {
+    if (JSON.stringify(shapes) === JSON.stringify(this.shapes)) return;
+    this.remember();
+    this.shapes = structuredClone(shapes);
+    this.picked = -1;
+    this.changed();
+  }
+
+  // sizeOf is how big a new shape is, from its middle.
+  static sizeOf(kind) { return kind === 'hill' ? [170, 90] : [66, 66]; }
+
+  // add puts a shape at x, and at y or anywhere up and down.
+  add(kind, color, x, y) {
+    if (this.shapes.length >= Board.MOST) return;
+    this.remember();
+    const size = Board.sizeOf(kind);
+    const spot = y === undefined ? { x: Math.round(Math.max(80, Math.min(Board.WIDTH - 80, x))), y: Math.round(150 + Math.random() * 380) } : { x: Math.round(x), y: Math.round(y) };
+    this.shapes.push(Board.sized({ kind, color, ...spot, w: size[0], h: size[1] }));
+    this.picked = this.shapes.length - 1;
+    this.changed();
+  }
+
+  // change edits the picked shape.
+  change(fields) {
+    if (!this.current) return;
+    const next = Board.sized({ ...this.current, ...fields });
+    if (JSON.stringify(next) === JSON.stringify(this.current)) return;
+    this.remember();
+    this.shapes[this.picked] = next;
+    this.changed();
+  }
+
+  scale(by) { if (this.current) this.change({ w: Math.round(this.current.w * by), h: Math.round(this.current.h * by) }); }
+
+  // copy puts another one a whole number of beats along, clear of the first,
+  // so it's a new note in time. Past the edge it goes round to the start.
+  copy(beat) {
+    const s = this.current;
+    if (!s || this.shapes.length >= Board.MOST) return;
+    this.remember();
+    const step = Math.ceil((2 * s.w + 30) / beat) * beat;
+    const x = s.x + step <= Board.WIDTH - s.w / 2 ? s.x + step : (s.x + step) % beat + Math.ceil(s.w / beat) * beat;
+    this.shapes.push({ ...s, x });
+    this.picked = this.shapes.length - 1;
+    this.changed();
+  }
+
+  remove() {
+    if (!this.current) return;
+    this.remember();
+    this.shapes.splice(this.picked, 1);
+    this.picked = -1;
+    this.changed();
+  }
+
+  // hit is what's at a point: the resize handle, a shape, or nothing. reach
+  // is how far off still counts, for fingers.
+  hit(x, y, reach) {
+    const s = this.current;
+    if (s && Math.hypot(x - (s.x + s.w), y - (s.y + s.h)) < reach * 1.6) return { handle: true, i: this.picked };
+    const g = this.canvas.getContext('2d');
+    g.save();
+    g.lineWidth = reach;
+    for (let i = this.shapes.length - 1; i >= 0; i--) {
+      const p = this.path(this.shapes[i]);
+      if (g.isPointInPath(p, x, y) || g.isPointInStroke(p, x, y)) { g.restore(); return { i }; }
+    }
+    g.restore();
+    return null;
+  }
+
+  // press starts dragging a shape or its handle; false if there's none there.
+  press(x, y, reach) {
+    const at = this.hit(x, y, reach);
+    this.picked = at ? at.i : -1;
+    this.drag = at && { ...at, x, y, was: { ...this.current }, before: JSON.stringify(this.shapes), moved: false };
+    return !!at;
+  }
+
+  move(x, y) {
+    const d = this.drag;
+    if (!d) return;
+    const [dx, dy] = [x - d.x, y - d.y];
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    if (!d.moved) this.past.push(d.before);
+    d.moved = true;
+    const edge = (v, most) => Math.max(0, Math.min(most, v));
+    this.shapes[d.i] = d.handle ? Board.sized({ ...d.was, w: Math.round(d.was.w + dx), h: Math.round(d.was.h + dy) })
+      : { ...d.was, x: Math.round(edge(d.was.x + dx, Board.WIDTH)), y: Math.round(edge(d.was.y + dy, Board.HEIGHT)) }; // whole numbers read better as code
+    this.changed();
+  }
+
+  release() { this.drag = null; }
+}

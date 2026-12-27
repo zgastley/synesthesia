@@ -1,0 +1,256 @@
+{
+    "colors": [
+        {
+            "name": "Red",
+            "ansi": "1;31",
+            "rgba": [255, 0, 0, 255],
+            "lower": [0, 120, 70],
+            "upper": [10, 255, 255],
+            "midi_notes": [60, 72, 84],
+            "midi_port": "red",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 91,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [53.2407941413072, 80.09245959641115, 67.20319651585298],
+                "delta_e_threshold": 30,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Orange",
+            "ansi": "1;33",
+            "rgba": [255, 165, 0, 255],
+            "lower": [11, 120, 70],
+            "upper": [25, 255, 255],
+            "midi_notes": [61, 73, 85],
+            "midi_port": "orange",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 74,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [74.93565017306031, 23.933170767745093, 78.94977540341803],
+                "delta_e_threshold": 35,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Yellow",
+            "ansi": "1;33",
+            "rgba": [255, 255, 0, 255],
+            "lower": [26, 120, 70],
+            "upper": [34, 255, 255],
+            "midi_notes": [62, 74, 86],
+            "midi_port": "yellow",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 73,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [97.13926722430631, -21.553748216377176, 94.47797505367026],
+                "delta_e_threshold": 35,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Green",
+            "ansi": "1;32",
+            "rgba": [0, 255, 0, 255],
+            "lower": [35, 120, 70],
+            "upper": [85, 255, 255],
+            "midi_notes": [64, 76, 88],
+            "midi_port": "green",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 11,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [87.73472235279792, -86.1827164205346, 83.17932050269783],
+                "delta_e_threshold": 30,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Cyan",
+            "ansi": "1;36",
+            "rgba": [0, 255, 255, 255],
+            "lower": [86, 120, 70],
+            "upper": [100, 255, 255],
+            "midi_notes": [65, 77, 89],
+            "midi_port": "cyan",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 76,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [91.11321981275862, -48.08752805875821, -14.131186091754412],
+                "delta_e_threshold": 35,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Blue",
+            "ansi": "1;34",
+            "rgba": [0, 128, 255, 255],
+            "lower": [101, 120, 70],
+            "upper": [130, 255, 255],
+            "midi_notes": [67, 79, 91],
+            "midi_port": "blue",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 72,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [54.714987891436785, 18.77724646375811, -70.91805366914865],
+                "delta_e_threshold": 30,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Indigo",
+            "ansi": "1;35",
+            "rgba": [75, 0, 130, 255],
+            "lower": [131, 120, 70],
+            "upper": [150, 255, 255],
+            "midi_notes": [69, 81, 93],
+            "midi_port": "indigo",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 71,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [20.46944293716501, 51.685573451477175, -53.31262311769456],
+                "delta_e_threshold": 35,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Violet",
+            "ansi": "1;35",
+            "rgba": [238, 130, 238, 255],
+            "lower": [151, 120, 70],
+            "upper": [169, 255, 255],
+            "midi_notes": [71, 83, 95],
+            "midi_port": "violet",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 93,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [69.6957685007, 56.356649735983254, -36.8098649331243],
+                "delta_e_threshold": 35,
+                "lightness_weight": 0.3,
+                "chroma_min": 10,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "White",
+            "ansi": "1;37",
+            "rgba": [255, 255, 255, 255],
+            "lower": [0, 0, 200],
+            "upper": [180, 30, 255],
+            "midi_notes": [48, 60, 72],
+            "midi_port": "white",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 7,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [100.00000386666655, -0.000016666666158293708, 0.000006666666463317483],
+                "delta_e_threshold": 40,
+                "lightness_weight": 0.8,
+                "chroma_min": 2,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Light_Gray",
+            "ansi": "0;37",
+            "rgba": [192, 192, 192, 255],
+            "lower": [0, 0, 120],
+            "upper": [180, 30, 199],
+            "midi_notes": [50, 62, 74],
+            "midi_port": "light_gray",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 10,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [77.7043667134314, -0.000013463270165381402, 0.000005385308066152561],
+                "delta_e_threshold": 40,
+                "lightness_weight": 0.8,
+                "chroma_min": 2,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Dark_Gray",
+            "ansi": "1;30",
+            "rgba": [128, 128, 128, 255],
+            "lower": [0, 0, 50],
+            "upper": [180, 30, 119],
+            "midi_notes": [52, 64, 76],
+            "midi_port": "dark_gray",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 94,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [53.58501577166941, -0.000009997846495135576, 0.0000039991385980542304],
+                "delta_e_threshold": 40,
+                "lightness_weight": 0.8,
+                "chroma_min": 2,
+                "adaptive_mode": true
+            }
+        },
+        {
+            "name": "Black",
+            "ansi": "1;30",
+            "rgba": [0, 0, 0, 255],
+            "lower": [0, 0, 0],
+            "upper": [180, 255, 49],
+            "midi_notes": [36, 48, 60],
+            "midi_port": "black",
+            "enabled": true,
+            "detection_method": "hsv",
+            "cc_number": 75,
+            "cc_intensity": 4,
+            "cc_port": "effects",
+            "lab_config": {
+                "target": [-2.220446049250313e-16, 0, 0],
+                "delta_e_threshold": 40,
+                "lightness_weight": 0.8,
+                "chroma_min": 2,
+                "adaptive_mode": true
+            }
+        }
+    ]
+}

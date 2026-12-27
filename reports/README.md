@@ -1,0 +1,77 @@
+# Reports
+
+Design work, testing and measurements behind the browser instrument. Reports are
+kept as they were delivered, so they describe the app on that day, not now.
+
+Name new ones `YYYY-MM-DD-topic.md`, and say at the top who made it, how, and what
+came of it. Leave out photos, camera recordings and anyone's saved settings.
+
+## Design
+
+- [What shape means to each instrument](design/2026-12-27-shape-per-instrument.md)
+- [Sound packs: ambient and electronic, round 1](design/2026-12-27-sound-packs-ambient-1.md)
+- [Sound packs: ambient and electronic, round 2](design/2026-12-27-sound-packs-ambient-2.md)
+- [Sound packs: film and acoustic, round 1](design/2026-12-27-sound-packs-film-1.md)
+- [Sound packs: film and acoustic, round 2](design/2026-12-27-sound-packs-film-2.md)
+- [Sound packs: soul and lo-fi, round 1](design/2026-12-27-sound-packs-soul-1.md)
+- [Sound packs: soul and lo-fi, round 2](design/2026-12-27-sound-packs-soul-2.md)
+
+## Security
+
+- [Before going online](security/2026-12-27-before-going-online.md)
+
+## QA
+
+- [QA: before going online](qa/2026-12-27-before-going-online.md)
+- [QA: camera, photos and detection](qa/2026-12-27-camera-photos-detection.md)
+- [QA: the code view](qa/2026-12-27-code-view.md)
+- [QA: every music setting](qa/2026-12-27-music-settings.md)
+- [QA: scenes, canvas, saving and sharing](qa/2026-12-27-scenes-canvas-saving-sharing.md)
+- [QA: the new look, and GitHub Pages](qa/2026-12-27-new-look-and-pages.md)
+- [QA: sound reliability](qa/2026-12-27-sound-reliability.md)
+
+## Usability
+
+- [Usability: a developer into code art, round 1](usability/2026-12-27-developer-1.md)
+- [Usability: a developer into code art, round 2](usability/2026-12-27-developer-2.md)
+- [Usability: a developer into code art, round 3](usability/2026-12-27-developer-3.md)
+- [Usability: a musician curious about code, round 1](usability/2026-12-27-musician-1.md)
+- [Usability: a musician curious about code, round 2](usability/2026-12-27-musician-2.md)
+- [Usability: a musician curious about code, round 3](usability/2026-12-27-musician-3.md)
+- [Usability: a musician curious about code, round 4](usability/2026-12-27-musician-4.md)
+- [Usability: a live-visuals performer, round 1](usability/2026-12-27-performer-1.md)
+- [Usability: a live-visuals performer, round 2](usability/2026-12-27-performer-2.md)
+- [Usability: a product designer, round 1](usability/2026-12-27-product-designer-1.md)
+- [Usability: a product designer, round 2](usability/2026-12-27-product-designer-2.md)
+- [Usability: someone who stumbles in, on a live camera](usability/2026-12-27-stumbler-1-camera.md)
+- [Usability: someone who stumbles in, round 1](usability/2026-12-27-stumbler-1.md)
+- [Usability: someone who stumbles in, round 2](usability/2026-12-27-stumbler-2.md)
+- [Usability: someone who stumbles in, round 3](usability/2026-12-27-stumbler-3.md)
+- [Usability: a curious tinkerer, round 1](usability/2026-12-27-tinkerer-1.md)
+- [Usability: a curious tinkerer, round 2](usability/2026-12-27-tinkerer-2.md)
+
+## Measurements
+
+- [What each shape does, and clicks](measurements/2026-12-27-shapes.md)
+- [The backing beat: levels and timing](measurements/2026-12-27-backing-beat.md)
+
+## Page tests
+
+`qa/page-tests` drives the built page in headless Chrome, on a Mac.
+
+    make browser
+    python3 -m http.server 18091 --bind 127.0.0.1 --directory dist/browser
+    node reports/qa/page-tests/features.mjs WORK http://localhost:18091/ 1400x900 tag
+
+`WORK` is any folder for screenshots and browser profiles. It needs two files that
+aren't in the repository: `photo.png`, a colorful picture, and `cam.mjpeg`, a short
+clip that stands in for a camera. `shapes.mjs` also needs `old-synth.js`, the version
+of `browser/synth.js` to compare with, must run from the project folder, and takes
+its sounds from the tag: `fam-round,sub`.
+
+To test the version that goes online, use `make site-test` and serve it with its
+headers: `python3 browser/serve.py dist/site-test 18091`.
+
+- `hostile.mjs` attacks the page with links, files and broken saved data
+- `monkey.mjs` plays at random; the tag's number is the seed: `mk7 45 camera`
+- `soak.mjs` plays for minutes and watches for leaks: `so 5`

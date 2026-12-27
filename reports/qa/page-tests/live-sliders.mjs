@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2024-2026 Zach Gastley
+// SPDX-License-Identifier: AGPL-3.0-only
+import { spawn } from 'node:child_process'; import { writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
+const S=process.argv[2], url=process.argv[3], [W,H]=(process.argv[4]||'1280x800').split('x').map(Number), tag=process.argv[5]||'desk';
+const port=9400+Math.floor(Math.random()*400), prof=mkdtempSync(S+'/prof-');
+const ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${prof}`,'--no-first-run','--mute-audio','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',`--use-file-for-fake-video-capture=${S}/cam.mjpeg`,`--window-size=${W},${H}`,'about:blank'],{stdio:'ignore'});
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+try{
+ let t; for(let i=0;i<50&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
+ const ws=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>ws.onopen=r); let id=0; const wait=new Map(); const errs=[];
+ ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.id){wait.get(m.id)?.(m);} else if(m.method==='Runtime.exceptionThrown')errs.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text); else if(m.method==='Log.entryAdded'&&m.params.entry.level==='error')errs.push(m.params.entry.text)};
+ const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
+ const ev=async x=>{const r=await cdp('Runtime.evaluate',{expression:x,awaitPromise:true,returnByValue:true}); if(r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value};
+ const click=async(x,y)=>{for(const type of ['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1})};
+ const clickEl=async s=>{const [x,y]=await ev(`(()=>{const r=document.querySelector('${s}').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);await click(x,y)};
+ const shot=async n=>{const r=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync(`${S}/${tag}-${n}.png`,Buffer.from(r.result.data,'base64'))};
+ const tap=async(vx,vy)=>{const r=await ev(`(()=>{const r=overlay.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()`);const fx=await ev('mirrored')?1-vx:vx;await click(r[0]+fx*r[2],r[1]+vy*r[3])};
+ await cdp('Runtime.enable');await cdp('Log.enable');await cdp('Page.enable');
+ await cdp('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:false});
+
+
+
+ const D='platform.debug';const txt=q=>ev(`document.querySelector(${JSON.stringify(q)})?.textContent`);
+ const set=(q,v)=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(q)});e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change'))})()`);
+ const rows=()=>ev(`JSON.stringify([...document.querySelectorAll('#wires-list li')].map(l=>[...l.querySelectorAll('select')].map(s=>s.selectedOptions[0]?.text).join(' ')+' '+[...l.querySelectorAll('input')].map(i=>i.value).join('..')))`);
+ const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
+ const codeNow=()=>ev(`document.getElementById('wires-code').value`);
+ await cdp('Page.navigate',{url});await sleep(1500);
+
+ const b64=readFileSync(S+'/photo.png').toString('base64');
+ const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
+
+
+ const T=q=>ev(`document.querySelector(${JSON.stringify(q)})?.innerText`), P=()=>ev(`(()=>{const y=${D}.synth;let q=0;if(y){const a=new Float32Array(2048);y.meter.getFloatTimeDomainData(a);for(const v of a)q+=v*v}return 'play "'+document.getElementById('play').textContent+'" paused '+${D}.paused+' head '+${D}.deck.head.toFixed(2)+' voices '+(y?.voices.size??'-')+' rms '+Math.sqrt(q/2048).toFixed(4)+' quiet "'+document.getElementById('quiet').textContent+'" seen '+[...document.querySelectorAll('#seen li')].map(l=>l.textContent+(l.classList.contains('sounding')?'*':'')).join(',')})()`);
+ const key=async(k,code,v)=>{await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:k,code,windowsVirtualKeyCode:v});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:k,code,windowsVirtualKeyCode:v});await sleep(250)};
+ const chip=async t=>{const ok=await ev(`(()=>{const b=[...document.querySelectorAll('.chip-btn')].find(b=>b.textContent.startsWith(${JSON.stringify(t)}));if(!b)return false;b.click();return true})()`);await sleep(500);return ok};
+
+ const mouse=(type,x,y)=>cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1});
+ const B=()=>ev(`(()=>{const b=${D}.board;return b.shapes.length+' shapes, picked '+(b.current?JSON.stringify(b.current):'none')})()`);
+ const at=async(x,y)=>ev(`(()=>{const r=document.getElementById('overlay').getBoundingClientRect();return [r.x+${x}/1280*r.width,r.y+${y}/720*r.height]})()`);
+ const drag=async(a,b,ms=500)=>{const p=await at(...a),q=await at(...b);await mouse('mousePressed',...p);const k=Math.round(ms/16);for(let i=1;i<=k;i++){await mouse('mouseMoved',p[0]+(q[0]-p[0])*i/k,p[1]+(q[1]-p[1])*i/k);await sleep(16)}await mouse('mouseReleased',...q)};
+
+ const pick=n=>ev(`[...document.querySelectorAll('#scenes [data-scene]')].find(b=>b.textContent==='${n}').click()`);
+ const K=()=>ev(`['chords','style','timing','repeat','scan'].map(i=>{const e=document.getElementById(i);return i+'='+e.selectedOptions[0]?.text+(e.disabled?' (off)':'')}).join(', ')`);
+ const said=async()=>(await T('#scene-about'))+' || '+(await T('#scene-tools')).replace(/\n/g,' | ');
+
+ const V=i=>ev(`(()=>{const e=document.getElementById('${i}');return e.value+(e.disabled?' off':'')+' '+(e.selectedOptions?.[0]?.text||'')})()`);
+ const tops=()=>ev(`['knobs','colors-card','wires'].map(i=>Math.round(document.getElementById(i).getBoundingClientRect().top)).join()`);
+ const bpm=v=>ev(`(()=>{const e=document.querySelector('[data-path="tempo.bpm"]');e.value=${v};for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}))})()`);
+
+
+
+ let bad=0;const ok=(n,c,x='')=>{if(!c)bad++;console.log((c?'ok   ':'FAIL ')+n+(c?'':' '+x))};
+ {
+ const E=()=>ev('JSON.stringify(platform.everything())').then(JSON.parse);
+ const hook=()=>ev(`(()=>{const y=${D}.synth;if(!window.H){window.H=[];const m=y.midi.bind(y);y.midi=(port,snd,...a)=>{window.H.push([performance.now(),port,snd,JSON.stringify(a).slice(0,120)]);return m(port,snd,...a)}}window.H.length=0})()`);
+ const hits=()=>ev(`JSON.stringify(window.H)`).then(JSON.parse);
+ const input=(q,v)=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(q)});e.value=${JSON.stringify(v)};for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}))})()`);
+
+
+ await sleep(500);await clickEl('#play');await sleep(1200);
+ const fade=(n,v)=>ev(`(()=>{const e=document.querySelector('.strip input[aria-label="${n}"]');e.value=${v};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+ // rms of one port's own meter, after its fader
+ await ev(`window.P=(port,ms)=>new Promise(r=>{let q=0,n=0;const a=new Float32Array(1024),t0=performance.now();const f=()=>{const m=${D}.synth.ports.get(port)?.meter;if(m){m.getFloatTimeDomainData(a);for(const v of a){q+=v*v;n++}}if(performance.now()-t0<ms)setTimeout(f,15);else r(20*Math.log10(Math.sqrt(q/n)+1e-9))};f()})`);
+
+ const val=q=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(q)});return [Number(e.value),e.closest('label').querySelector('output').textContent,e.closest('label').classList.contains('moving')]})()`);
+ const B='#beat-row [data-path="beat.',Bz=B+'busy"]',T0='#tempo-knob [data-path="tempo.bpm"]',strip=n=>`.strip input[aria-label="${n} level"]`;
+ const wire=async c=>{await ev(`platform.api('PATCH','/api/settings',{wires:${JSON.stringify(c)}}).then(r=>window.panel.use(r))`);await sleep(1600)};
+ await set('#beat','house');await sleep(700);await wire('');
+ const own=[await val('#echo'),await val(Bz),await val(T0),await val(strip('Red'))];ok('nothing moves without wires',own.every(x=>!x[2]),JSON.stringify(own));
+ await wire('wave(8) -> echo 0.5..0.5\nwave(8) -> beat.busy 0.2..0.2\nwave(8) -> tempo 120..120\nwave(8) -> red.loudness 0.4..0.4\nwave(8) -> beat.loudness 0.5..0.5\nwave(8) -> beat.swing 0.3..0.3');
+ let e=await val('#echo');ok('echo',Math.abs(e[0]-1.5)<.03&&/^100 → 150%$/.test(e[1])&&e[2],JSON.stringify(e));
+ e=await val(Bz);ok('busy',e[0]===.2&&/^60 → 20%$/.test(e[1]),JSON.stringify(e));e=await val(T0);ok('tempo',Math.abs(e[0]-120)<=1&&e[1]==='120',JSON.stringify(e));
+ e=await val(strip('Red'));ok('red in the mixer',Math.abs(e[0]-.4)<.03&&e[1]==='40%',JSON.stringify(e));e=await val(strip('Blue'));ok('not blue',!e[2]&&e[0]===1,JSON.stringify(e));
+ e=await val(strip('Beat'));const e2=await val(B+'level"]');ok('beat in both places',Math.abs(e[0]-.35)<.03&&Math.abs(e2[0]-.35)<.03,JSON.stringify([e,e2]));
+ e=await val(B+'swing"]');ok('swing',Math.abs(e[0]-.3)<.01,JSON.stringify(e));await shot('a');
+ const s=await E();ok('settings are left alone',s.settings.beat.busy===.6&&s.echo===1&&!('Red' in s.levels)&&s.settings.beat.level===.7,JSON.stringify([s.settings.beat,s.echo,s.levels]));ok('and no change is claimed',!/busy|echo|mixer/i.test(await said()),await said());
+ // the player's own hand still works, by drag and by key
+ await input(Bz,'0.8');await sleep(1500);ok('own setting under a wire',(await E()).settings.beat.busy===.8&&(await val(Bz))[1]==='80 → 20%',JSON.stringify(await val(Bz)));
+ await ev(`document.querySelector(${JSON.stringify(Bz)}).focus()`);await key('ArrowLeft','ArrowLeft',37);await sleep(1300);ok('a key steps from it',Math.abs((await E()).settings.beat.busy-.75)<.001,String((await E()).settings.beat.busy));await ev('document.activeElement.blur()');
+ await wire('wave(4) -> echo');const seen=[];for(let k=0;k<30;k++){seen.push((await val('#echo'))[0]);await sleep(90)}ok('it moves along',Math.max(...seen)-Math.min(...seen)>.6,seen.join());
+ await wire('');const back=[await val('#echo'),await val(Bz),await val(T0),await val(strip('Red'))];ok('back when it lets go',back.every((x,i)=>!x[2]&&(i===1?x[0]===.75:x[0]===own[i][0]&&x[1]===own[i][1])),JSON.stringify([own,back]));
+ ok('fits',await ev(`document.documentElement.scrollWidth<=innerWidth`));
+ console.log(errs.length?'ERRORS '+errs.join('\n'):'no page errors');console.log('bad '+bad);
+
+ }
+}catch(e){console.log('CRASH',e.stack)}finally{ch.kill();process.exit(0)}

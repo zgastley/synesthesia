@@ -1,0 +1,1738 @@
+// SPDX-FileCopyrightText: 2024-2026 Zach Gastley
+// SPDX-License-Identifier: AGPL-3.0-only
+// What the browser version adds to the desktop control panel
+// (instrument/web/static): the camera picture, the sounds, a way to save and
+// load settings, and an API that asks the worker instead of a web server.
+(() => {
+'use strict';
+
+const SETTINGS_KEY = 'chromesthesia-settings';
+const SOUND_KEY = 'chromesthesia-sound';
+const BEFORE_FILE = 'chromesthesia-before-file';
+
+// notKept says so when the browser won't store what's been made here.
+function notKept() {
+  const p = document.getElementById('problem');
+  if (p) p.textContent = 'This browser’s storage is full or switched off, so what you change now won’t be here after a reload. Save in the Code view keeps it as a file.';
+}
+
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { notKept(); } },
+};
+
+let settings = null; // the latest from the worker
+const EFFECTS = ['echo', 'space', 'wear', 'shape'];
+const sound = { room: 'Dusk', echo: 1, space: 1, wear: 1, shape: 1, scan: 16, cameraScan: 0, kit: '', boxes: {}, levels: {}, volume: 1, lock: false, keepTempo: false, keepWires: false, output: 'builtin', muted: false, colors: {} };
+try { Object.assign(sound, JSON.parse(store.get(SOUND_KEY))); } catch { /* unreadable: keep the defaults */ }
+if (!Object.hasOwn(ROOMS, sound.room)) sound.room = 'Dusk';
+sound.colors = Object.fromEntries(Object.entries(sound.colors || {}).filter(([, v]) => Object.hasOwn(INSTRUMENTS, v)));
+for (const k of EFFECTS) if (!Number.isFinite(sound[k])) sound[k] = 1;
+if (![0, 8, 16, 32].includes(sound.scan)) sound.scan = 16;
+if (![0, 8, 16, 32].includes(sound.cameraScan)) sound.cameraScan = 0;
+const KITS = Object.fromEntries(FAMILIES.Drums.sounds.map((id) => [id, SOUND_NAMES[id].replace(/^Drums: /, '').replace(/^./, (c) => c.toUpperCase())]));
+if (!Object.hasOwn(KITS, sound.kit)) sound.kit = '';
+const GLITCHES = { mix: 'A mix', stutter: 'Stutter', roll: 'Speeding up', reverse: 'Backwards', stop: 'Tape stop', crush: 'Crushed', chop: 'Chopped' };
+// Where the boxes in the patch bay are: { 'in red': [percent across, pixels down] }.
+// None is two columns. It can come from a link, so only what makes sense stays.
+const cleanBoxes = (b) => Object.fromEntries(Object.entries(b && typeof b === 'object' ? b : {})
+  .filter(([k, v]) => /^(in|out) [\p{L}\p{N}_]{1,40}$/u.test(k) && Array.isArray(v) && v.length === 2 && v.every(Number.isFinite))
+  .slice(0, 100).sort(([a], [b2]) => (a < b2 ? -1 : 1))
+  .map(([k, [x, y]]) => [k, [Math.round(Math.max(0, Math.min(100, x))), Math.round(Math.max(0, Math.min(3000, y)))]]));
+sound.boxes = cleanBoxes(sound.boxes);
+// The mixer: how loud each color is, 0 to 2, leaving out those at 1.
+const cleanLevels = (l) => Object.fromEntries(Object.entries(l && typeof l === 'object' ? l : {})
+  .filter(([k, v]) => k.length <= 40 && Number.isFinite(v)).slice(0, 100)
+  .map(([k, v]) => [k, Math.max(0, Math.min(2, v))]).filter(([, v]) => v !== 1).sort(([a], [b]) => (a < b ? -1 : 1)));
+sound.levels = cleanLevels(sound.levels);
+sound.volume = Number.isFinite(sound.volume) ? Math.max(0, Math.min(1, sound.volume)) : 1;
+const loudness = () => (sound.muted ? 0 : 0.9 * sound.volume ** 2);
+const saveSound = () => store.set(SOUND_KEY, JSON.stringify(sound));
+
+// ---- worker ----
+
+const worker = new Worker('worker.js');
+const waiting = new Map();
+let nextId = 0;
+let crashed = '';
+
+function ask(method, url, body) {
+  if (crashed) return Promise.reject(new Error(crashed));
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject });
+    worker.postMessage({ type: 'api', id, method, url, body: body && JSON.stringify(body) });
+  });
+}
+
+const handlers = {
+  reply({ id, body, error }) {
+    const w = waiting.get(id);
+    waiting.delete(id);
+    if (error) w.reject(new Error(error));
+    else w.resolve(body);
+  },
+  midi(m) {
+    if (sound.output === 'midi') sendMidi(m);
+    else if (synth && settings) {
+      synth.root = settings.arrangement === 'band' ? 0 : settings.harmony.root;
+      synth.midi(m.port, soundFor(m.port), m.status, m.a, m.b, m.object);
+    }
+  },
+  objects(m) {
+    busy = false;
+    if (m.camera) {
+      const took = performance.now() - sentAt;
+      if (small.width > 640) slow += (took - slow) * 0.1; // at 640 there's nothing left to lower
+    }
+    answeredAt = performance.now();
+    if (m.bpm) deck.bpm = m.bpm;
+    if (synth && m.bpm) synth.tempo = m.bpm;
+    const known = shapes;
+    shapes = new Map(m.objects.map((o) => [o.id, o.shape || known.get(o.id)])); // each is only sent when it changes
+    for (const o of m.objects) o.shape = shapes.get(o.id);
+    synth?.outlines(m.objects);
+    window.wires?.glow(m.wires || []);
+    window.desk?.live(m.live || {});
+    if (!!m.camera === !!photo) return; // from before a switch between camera and photo
+    if (running) draw(paused && !photo ? m.objects.map((o) => ({ ...o, sounding: false })) : m.objects);
+  },
+  peek(m) {
+    if (m.at < 0) { photoColors = byName(m.objects); window.wires?.refresh(); if (m.isNew) window.scenes?.pictureChanged(); } else if (photo && paused) draw(m.objects);
+  },
+  crash(m) {
+    crashed = m.error;
+    for (const w of waiting.values()) w.reject(new Error(crashed));
+    waiting.clear();
+    closeCamera();
+    synth?.silence();
+    fail(`${m.error} Reload the page to try again.`);
+  },
+};
+worker.onmessage = ({ data }) => handlers[data.type](data);
+worker.onerror = () => handlers.crash({ error: "The instrument couldn't load." });
+worker.postMessage({ type: 'start', saved: store.get(SETTINGS_KEY) || '' });
+
+const cameraNote = (text) => worker.postMessage({ type: 'cameraNote', text });
+
+window.platform = {
+  async api(method, url, body) {
+    if (url === '/api/live') return { status: { connected: false } }; // the page can't reach Ableton's track list
+    const res = await ask(method, url, body);
+    if (url === '/api/status') status = res.engine;
+    if (url === '/api/settings') {
+      settings = res;
+      if (method !== 'GET') store.set(SETTINGS_KEY, JSON.stringify(res));
+      synth?.setRoom(sound.room, settings.tempo.bpm, sound.wear);
+      renderSounds();
+      if (method !== 'GET') { window.desk?.draw(); window.scenes?.draw(); showTools(); }
+    }
+    return res;
+  },
+  // For scenes.js and wires.js.
+  notKept,
+  photo: () => !!photo,
+  lowered: () => lowered && !photo && !onBoard() && small.width,
+  tryDetail() { detail = null; },
+  line: () => deck.on, // one crosses the picture
+  still: () => !!photo || deck.on, // played as things are met, not as they move
+  moving: () => [...motion].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).map(([name]) => name), // on camera, most first
+  inView() { // colors to suggest: everything in the photo, or lately on camera
+    if (photo) return photoColors;
+    const now = performance.now();
+    // In the palette's order, so the same things in view give the same scene.
+    return settings.colors.map((c) => c.name).filter((name) => now - lastSeen.get(name) < (deck.on ? 66000 / deck.bpm * deck.beats : 5000)); // with a line, once across
+  },
+  state: () => ({ settings, sound, scan: sound.scan }),
+  status: () => status,
+  rooms: Object.keys(ROOMS),
+  setEffects(fx) {
+    for (const k of EFFECTS) if (Number.isFinite(fx[k])) sound[k] = Math.max(0, Math.min(2, fx[k]));
+    synth?.setEffects(sound.echo, sound.space);
+    if (synth) synth.shapely = sound.shape;
+    synth?.setRoom(sound.room, settings.tempo.bpm, sound.wear);
+    saveSound();
+  },
+  setLock(on) { sound.lock = on === true; saveSound(); showTools(); },
+  // The beat's drums; '' goes with the sound.
+  kits: KITS,
+  glitches: GLITCHES,
+  soundTab: (id) => soundTab(id),
+  setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; saveSound(); },
+  boxes: () => sound.boxes,
+  setBoxes(b) { sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
+  setLevels(l) { sound.levels = cleanLevels(l); saveSound(); mix(); },
+  // pickRoom is the player choosing; held notes start again in the new sound.
+  async pickRoom(room) {
+    this.setRoom(room);
+    window.desk.flash([{ id: 'sound' }, { id: 'colors' }]);
+    await ask('POST', '/api/panic');
+  },
+  setRoom(room) {
+    if (!Object.hasOwn(ROOMS, room)) return;
+    sound.room = room;
+    saveSound();
+    synth?.setRoom(room, settings.tempo.bpm, sound.wear);
+    renderSounds();
+  },
+  async applyScene({ settings: { ...next }, room, colors, scan, cameraScan, echo = 1, space = 1, wear = 1, shape = 1, kit = '', boxes, levels = {}, lock = false, off }) {
+    document.activeElement?.blur(); // a control being held keeps its own value otherwise
+    await window.panel.flush();
+    if (Array.isArray(off)) next.colors = settings.colors.map((c) => ({ ...c, enabled: !off.includes(c.name) }));
+    await ask('POST', '/api/panic');
+    if (sound.keepTempo) delete next.tempo;
+    next.beat = { glitch: 0, glitch_kind: 'mix', ...(next.beat || { style: 'off' }) }; // from before there were glitches, or beats
+    if (next.play) next.play = { repeat_sync: false, ...next.play }; // scenes saved before it existed
+    const res = await this.api('PATCH', '/api/settings', next);
+    sound.colors = Object.fromEntries(Object.entries(colors || {}).filter(([, v]) => Object.hasOwn(INSTRUMENTS, v)));
+    this.setRoom(room);
+    this.setEffects({ echo, space, wear, shape });
+    this.setKit(kit);
+    this.setLevels(levels);
+    if (boxes) this.setBoxes(boxes);
+    setSolo([]);
+    this.setLock(lock);
+    setLine({ scan, cameraScan });
+    saveSound();
+    window.wires?.forget(); // its Undo was for the wires this replaced
+    window.panel.use(res);
+  },
+  // For the Code view (sheet.js): everything a player can set, and a way to
+  // put it all back at once.
+  sounds: SOUND_NAMES,
+  shapes: { kinds: Object.keys(Board.KINDS), paints: Object.keys(Board.PAINTS), most: Board.MOST },
+  everything() {
+    const { room, colors, kit, boxes, levels, echo, space, wear, shape, lock, scan, cameraScan } = sound;
+    return structuredClone({ settings, room, colors, kit, boxes, levels, echo, space, wear, shape, lock: !!lock, scan: String(scan), cameraScan: String(cameraScan), shapes: board.shapes });
+  },
+  async change(next) {
+    await window.panel.flush();
+    const was = this.everything();
+    const other = (k) => JSON.stringify(next[k]) !== JSON.stringify(was[k]);
+    const patch = Object.fromEntries(Object.keys(next.settings).filter((k) => JSON.stringify(next.settings[k]) !== JSON.stringify(was.settings[k])).map((k) => [k, next.settings[k]]));
+    const res = Object.keys(patch).length ? await this.api('PATCH', '/api/settings', patch) : settings;
+    if (other('room') || other('colors')) {
+      sound.colors = { ...next.colors };
+      this.setRoom(next.room);
+      await ask('POST', '/api/panic'); // play what's held again, in the new sound
+    }
+    if (EFFECTS.some(other)) this.setEffects(next);
+    if (other('kit')) this.setKit(next.kit);
+    if (other('boxes')) this.setBoxes(next.boxes);
+    if (other('levels')) this.setLevels(next.levels);
+    if (other('lock')) this.setLock(next.lock);
+    if (other('scan') || other('cameraScan')) setLine(next);
+    if (other('shapes')) {
+      board.replace(Board.clean(next.shapes));
+      if (!onBoard()) $('draw').onclick();
+    }
+    saveSound();
+    window.panel.use(res);
+  },
+  play: () => setPaused(false),
+  // For record.js: the sound's way out, and the picture as it's shown, without
+  // the marks for moving shapes.
+  sound() { wakeSynth(); return { ctx: synth.ctx, out: synth.out }; },
+  pictureSize() {
+    const p = photo ? $('photo') : video;
+    return p.width && photo ? [p.width, p.height] : [video.videoWidth || 1280, video.videoHeight || 720];
+  },
+  paint(g, w, h) {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    if (!photo && !video.videoWidth) return; // the camera's still starting
+    const [pw, ph] = this.pictureSize();
+    const scale = Math.min(w / pw, h / ph); // it may have changed shape since the video began
+    const [iw, ih] = [pw * scale, ph * scale];
+    g.save();
+    g.translate((w - iw) / 2, (h - ih) / 2);
+    g.beginPath();
+    g.rect(0, 0, iw, ih);
+    g.clip();
+    g.save();
+    if (!photo && mirrored) { g.translate(iw, 0); g.scale(-1, 1); }
+    g.drawImage(photo ? $('photo') : video, 0, 0, iw, ih);
+    g.restore();
+    outline(g, iw, ih, iw / (overlay.clientWidth || iw), drawn || []);
+    g.restore();
+  },
+  drawing: () => (onBoard() ? Board.clean(board.shapes) : null),
+  board: () => board,
+  openDrawing(list, song, show = true) {
+    const shapes = Board.clean(list);
+    if (!shapes) return;
+    board.open(shapes, song);
+    if (show) $('draw').onclick();
+  },
+};
+
+// ---- page ----
+
+// Only for HTML written here: text from a file, a link or a color's name goes in
+// with textContent or a property.
+const el = (html) => {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+};
+const stage = el(`
+  <section id="stage">
+    <p id="notice" role="status" hidden></p>
+    <div id="screen">
+      <div id="view"><div id="frame">
+        <video id="video" playsinline muted></video>
+        <canvas id="photo" hidden></canvas>
+        <canvas id="overlay"></canvas>
+        <button id="big-play" type="button" aria-label="Play"><span></span></button>
+      </div></div>
+      <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Playhead" hidden>
+    </div>
+    <p id="asleep" role="status" hidden>Your browser is holding the sound back. Click anywhere to turn it on.</p>
+    <p id="problem" role="alert"></p>
+    <div id="stage-bar">
+      <span id="transport" role="group" aria-label="Playing">
+        <button id="play" class="btn icon" type="button"></button>
+        <button id="freeze" class="btn icon" type="button" aria-label="Freeze"></button>
+        <button id="stop" class="btn icon" type="button" aria-label="Stop" title="Stop, and go back to the start"></button>
+        <button id="mute" class="btn icon" type="button"></button>
+      </span>
+      <button id="line" class="btn" type="button"></button>
+      <span class="tabs" role="group" aria-label="Play from">
+        <button id="draw" class="btn" type="button">Canvas</button>
+        <button id="start" class="btn" type="button">Camera</button>
+        <button id="open-photo" class="btn open-photo" type="button">Photo</button>
+      </span>
+      <select id="which-camera" aria-label="Camera" hidden></select>
+      <span id="beat-here"></span>
+      <input id="photo-file" type="file" accept="image/*" hidden>
+    </div>
+    <p id="take" role="status" hidden></p>
+    <div id="tools" hidden>
+      <div class="row" id="add-shapes" role="group" aria-label="Add a shape"><span class="muted">Add</span></div>
+      <div class="row" id="paints" role="group" aria-label="Color"></div>
+      <div class="row">
+        <span id="with-picked">
+          <button id="smaller" class="btn" type="button" aria-label="Smaller">−</button>
+          <button id="bigger" class="btn" type="button" aria-label="Bigger">+</button>
+          <button id="copy-shape" class="btn" type="button">Copy</button>
+          <button id="remove-shape" class="btn" type="button">Delete</button>
+        </span>
+        <button id="undo-board" class="btn" type="button">Undo</button>
+        <button id="clear-board" class="btn" type="button">Clear</button>
+        <button id="reset-board" class="btn" type="button">Start over</button>
+        <button id="lock-board" class="btn" type="button" data-knob="lock" title="Dragging anywhere scratches, and shapes stay put">Lock shapes</button>
+      </div>
+      <p id="tools-hint" class="muted">Drag a shape to move it. Drag the empty space to scratch.</p>
+    </div>
+    <ul id="seen" aria-label="Colors in view"></ul>
+    <p id="quiet" class="muted" role="status"></p>
+    <p id="private" class="muted">Your camera and photos stay on this device. Space plays and pauses, F freezes, M mutes, R records; number keys pick scenes.</p>
+  </section>`);
+document.querySelector('main').before(stage);
+document.body.classList.add('browser');
+document.querySelector('h1').before(el('<a id="home-link" href="https://zachisntdead.com/">← Zach Isn’t Dead</a>'));
+
+const card = el(`
+  <details id="sounds" class="card" data-section="sound" open>
+    <summary><h2>Sound</h2><span class="now"></span></summary>
+    <label>Play through
+      <select id="output">
+        <option value="builtin">Built-in sounds</option>
+        <option value="midi">MIDI ports (Ableton and others)</option>
+      </select>
+      <small id="midi-note"></small>
+    </label>
+    <div id="builtin">
+    </div>
+    <details class="more" data-section="settings-file">
+    <summary>Settings file</summary>
+    <div class="files">
+      <button id="load-settings" class="btn" type="button">Load…</button>
+      <button id="save-settings" class="btn" type="button">Save</button>
+    </div>
+    <small id="file-note">The same file as the desktop app: chromesthesia.json. It has no drawing, sound or echo in it. Save in the Code view keeps everything.</small>
+    <input id="settings-file" type="file" accept=".json,application/json" hidden>
+    </details>
+  </details>`);
+document.getElementById('ableton').before(card);
+// The desk: what shapes the music, all in view beside the picture. Controls
+// the panel already has move here; what's rarely needed waits in More settings.
+{
+  const main = document.querySelector('main');
+  const desk = el(`
+    <section id="desk">
+      <div class="card" id="scene-card">
+        <div id="scenes"></div>
+        <p id="scene-about"></p>
+        <div id="scene-tools" class="chips"></div>
+      </div>
+      <div class="card" id="knobs">
+        <h2>Music</h2>
+        <div class="grid">
+          <div class="knob" data-knob="tempo" id="tempo-knob"></div>
+          <div class="knob" data-knob="key" id="key-knob"><span class="name">Key <output id="scale-note"></output></span><div class="two"></div></div>
+          <label class="knob" data-knob="chords">Chords <output id="chord-now"></output><select id="chords"></select></label>
+          <label class="knob" data-knob="bars">Next chord
+            <select id="bars">
+              <option value="1">Every bar</option>
+              <option value="2">Every 2 bars</option>
+              <option value="4">Every 4 bars</option>
+              <option value="8">Every 8 bars</option>
+            </select></label>
+          <label class="knob" data-knob="notes">Notes come from
+            <select id="notes-from">
+              <option value="height">Height: up is high</option>
+              <option value="area">Color and size: big is low</option>
+              <option value="single">Color only</option>
+              <option value="spatial">Left to right: right is high</option>
+            </select></label>
+          <label class="knob" data-knob="style">Shapes play
+            <select id="style">
+              <option value="hold">Held notes</option>
+              <option value="track">Held notes that bend</option>
+              <option value="pulse">Short notes, repeating</option>
+              <option value="band">A part per color (band)</option>
+            </select></label>
+          <label class="knob" data-knob="timing">Notes land
+            <select id="timing">
+              <option value="0">Right away</option>
+              <option value="1">On the beat</option>
+              <option value="2">2 per beat (1/8)</option>
+              <option value="4">4 per beat (1/16)</option>
+              <option value="8">8 per beat (1/32)</option>
+            </select></label>
+          <label class="knob" data-knob="repeat">Repeat
+            <select id="repeat">
+              <option value="0">Off</option>
+              <option value="0.25">4 per beat (1/16)</option>
+              <option value="0.5">2 per beat (1/8)</option>
+              <option value="1">Every beat</option>
+              <option value="2">Every 2 beats</option>
+              <option value="4">Every bar</option>
+            </select></label>
+          <label class="knob" data-knob="line">Line crosses in
+            <select id="scan">
+              <option value="8">2 bars</option>
+              <option value="16">4 bars</option>
+              <option value="32">8 bars</option>
+              <option value="0">No line: play it all at once</option>
+            </select></label>
+        </div>
+        <div id="beat-row" class="grid" data-knob="beat"></div>
+        <p id="beat-snap" class="muted" hidden>Notes land right away, so they won’t quite line up with the beat. <button id="snap" class="btn" type="button">Snap them to it</button></p>
+      </div>
+      <details class="card" id="colors-card" data-section="sound-box" open><summary><h2>Sound</h2><span class="now"></span></summary>
+        <div id="sound-tabs" class="tabs" role="group" aria-label="Sound view"><button type="button" class="btn" data-tab="sounds-pane">Sounds</button><button type="button" class="btn" data-tab="mixer">Mixer</button></div>
+        <div id="sounds-pane">
+        <div class="line" data-knob="sound"><div id="rooms" class="chips"></div></div>
+        <div id="sound-more">
+          <span id="room-about" class="muted"></span>
+          <label class="knob" data-knob="echo">Echo <output></output><input id="echo" type="range" min="0" max="2" step="0.05"></label>
+          <label class="knob" data-knob="space">Space <output></output><input id="space" type="range" min="0" max="2" step="0.05"></label>
+          <label class="knob" data-knob="wear" title="How old the recording sounds: wobble, hiss and dullness">Wear: hiss, wobble <output></output><input id="wear" type="range" min="0" max="2" step="0.05"></label>
+          <label class="knob" data-knob="shape" title="How much an object's shape changes its sound. See what it does to each kind below.">Shape <output></output><input id="shape" type="range" min="0" max="2" step="0.05"></label>
+        </div>
+        <details class="more" data-section="shape-guide"><summary>What an object’s shape does to its sound</summary><dl id="shape-guide"></dl></details>
+        <div id="color-sounds" data-knob="colors"></div>
+        <div id="colors-off" class="line"></div>
+        </div>
+        <div id="mixer" data-knob="levels"><p class="now muted"></p><div id="strips"></div></div>
+      </details>
+    </section>`);
+  const byPath = (p) => document.querySelector(`[data-path="${p}"]`).closest('label');
+  const take = (label, title) => { label.firstChild.textContent = title; label.querySelector('small')?.remove(); return label; };
+  desk.querySelector('#tempo-knob').append(take(byPath('tempo.bpm'), 'Tempo '), document.getElementById('tap'));
+  desk.querySelector('#tap').textContent = 'Tap';
+  desk.querySelector('#tempo-knob').append(el('<button id="keep-tempo" class="btn" type="button" title="Scenes leave the tempo alone">Keep</button>'));
+  for (const [path, name] of [['harmony.root', 'Key note'], ['harmony.scale', 'Scale']]) {
+    const label = take(byPath(path), '');
+    label.querySelector('select').setAttribute('aria-label', name);
+    desk.querySelector('#key-knob .two').append(label);
+  }
+  const row = desk.querySelector('#beat-row');
+  for (const path of ['beat.style', 'compose.beats_per_bar', 'beat.busy', 'beat.swing', 'beat.level']) {
+    const label = byPath(path);
+    label.classList.add('knob');
+    row.append(label);
+  }
+  take(row.querySelector('[data-path="beat.level"]').closest('label'), 'Level ');
+  row.querySelector('[data-path="beat.level"]').max = 2;
+  row.firstChild.after(el('<label class="knob">Kit<select id="beat-kit"></select></label>'));
+  row.querySelector('[data-path="compose.beats_per_bar"]').closest('label').dataset.knob = 'meter';
+  row.append(el('<label class="knob" title="How often the beat breaks for a moment. It always lands back in time.">Glitch <output></output><input type="range" min="0" max="1" step="0.05" data-path="beat.glitch" data-pct></label>'),
+    el(`<label class="knob">Glitch kind<select data-path="beat.glitch_kind">${Object.entries(GLITCHES).map(([k, name]) => `<option value="${k}">${name}</option>`).join('')}</select></label>`));
+  row.append(document.getElementById('beat-own'));
+  document.getElementById('beat-card').remove();
+  // The desk has these under clearer names.
+  byPath('compose.enabled').classList.add('desktop');
+  document.getElementById('compose-preset').closest('label').classList.add('desktop');
+  for (const path of ['arrangement', 'play.mode', 'play.note_mode', 'play.timing', 'play.grid_div', 'play.repeat_ms', 'play.repeat_beats', 'compose.bars_per_chord']) byPath(path).classList.add('desktop');
+  const more = el('<details class="card" id="more-settings" data-section="more-settings"><summary><h2>More settings</h2><span class="now">note details, chord writing, detection, MIDI</span></summary><div class="cards"></div></details>');
+  more.querySelector('.cards').append(...[...main.children].filter((c) => c.id !== 'wires'));
+  main.prepend(desk);
+  stage.append(desk.querySelector('#colors-card')); // under the picture they're in
+  main.append(more);
+  document.getElementById('frame').append(document.getElementById('quiet')); // over the picture, so nothing moves
+  if (innerWidth >= 1000) document.querySelector('.header-actions').before(document.getElementById('private'));
+  else document.getElementById('screen').append(document.getElementById('stage-bar')); // Play stays in reach while you scroll
+  document.getElementById('beat-here').append(document.querySelector('.beat'));
+  if (innerWidth < 700) document.getElementById('wires').open = false; // the picture first; remembered once opened
+  document.querySelector('[data-section="live"] .live').before(document.getElementById('stats'));
+  document.getElementById('panic').hidden = true; // Pause does it
+  const record = el('<button id="film" class="btn" type="button" aria-pressed="false"><i></i><span>Record</span></button>');
+  if (innerWidth >= 1000) document.querySelector('.header-actions').append(record);
+  else document.getElementById('beat-here').before(record); // in reach, like Play
+  document.querySelector('.header-actions').append(el('<button id="share" class="btn" type="button">Share</button>'), el('<button id="theme" class="btn" type="button"></button>'));
+}
+
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const overlay = $('overlay');
+
+// ---- camera ----
+
+const onBoard = () => photo === board.canvas;
+const small = document.createElement('canvas');
+const smallCtx = small.getContext('2d', { willReadFrequently: true });
+let synth = null;
+let mirrored = true;
+let running = false; // pictures are being sent
+let busy = false; // the worker has one
+let cameraId = '';
+let photo = null; // playing this picture instead of the camera
+const board = new Board();
+let photoColors = []; // what's in it, most first
+let paused = true;
+let solo = []; // the only colors to hear, if any
+let shapes = new Map(); // object → its outline, as last sent
+let status = null; // the instrument's latest report
+let answeredAt = 0; // when it last answered a picture
+const byName = (objects) => {
+  const size = new Map();
+  for (const o of objects) size.set(o.color, (size.get(o.color) || 0) + o.box[2] * o.box[3]);
+  return [...size].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+};
+
+async function openCamera() {
+  closeCamera();
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: cameraId ? { ...size, deviceId: { exact: cameraId } } : { ...size, facingMode: 'user' },
+  });
+  const track = stream.getVideoTracks()[0];
+  track.onended = () => { silence(); closeCamera(); fail('The camera stopped. Check it, then try again.'); };
+  // A camera facing the player should act like a mirror; one facing away shouldn't.
+  mirrored = track.getSettings().facingMode !== 'environment';
+  $('frame').classList.toggle('mirrored', mirrored);
+  video.srcObject = stream;
+  await video.play();
+  const current = track.getSettings().deviceId;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  $('which-camera').replaceChildren(...cams.map((c, i) => new Option(c.label || `Camera ${i + 1}`, c.deviceId)));
+  $('which-camera').value = current;
+  $('which-camera').hidden = cams.length < 2;
+}
+
+function closeCamera() {
+  running = false;
+  $('asleep').hidden = true;
+  photo = null;
+  photoColors = [];
+  $('photo').hidden = $('scrub').hidden = true;
+  $('frame').classList.remove('deck');
+  synth?.turn(0, null);
+  video.srcObject?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  video.srcObject = null;
+  overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+  lastSeen.clear();
+  $('seen').replaceChildren();
+  seenShown = null;
+}
+
+function wakeSynth() {
+  if (!synth) { // browsers only allow sound after a click
+    synth = new Synth();
+    synth.out.gain.value = loudness();
+    if (settings) synth.setRoom(sound.room, settings.tempo.bpm, sound.wear);
+    synth.setEffects(sound.echo, sound.space);
+    synth.shapely = sound.shape;
+    setSolo(solo);
+    mix();
+    synth.muted = sound.muted;
+    synth.loadGlitch().catch((err) => console.warn('no glitches:', err));
+    synth.loadScratch().catch((err) => console.warn('no scratching:', err));
+    // The system can pause audio, e.g. when headphones are unplugged.
+    synth.ctx.onstatechange = wake;
+  }
+  wake();
+}
+
+// wake keeps the sound on. Browsers hold it back until the page has been
+// clicked (a dropped photo isn't a click), so say so rather than play in silence.
+function wake() {
+  if (!synth) return;
+  if (running && synth.ctx.state !== 'running') synth.ctx.resume();
+  $('asleep').hidden = !running || synth.ctx.state === 'running';
+}
+for (const type of ['pointerup', 'keydown']) document.addEventListener(type, wake);
+
+// ---- photos ----
+
+async function openPhoto(file) {
+  let picture;
+  try {
+    picture = await createImageBitmap(file);
+  } catch {
+    $('problem').textContent = "This browser can't open that picture. Try a JPEG or PNG.";
+    return;
+  }
+  showPhoto(picture);
+  setPaused(false);
+}
+
+function showPhoto(picture) {
+  if (running) silence();
+  closeCamera();
+  photo = picture;
+  deck.show();
+  // Enough to look good on screen; detection gets a smaller copy.
+  const show = $('photo');
+  const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+  show.width = Math.round(picture.width * scale);
+  show.height = Math.round(picture.height * scale);
+  show.getContext('2d').drawImage(picture, 0, 0, show.width, show.height);
+  show.hidden = false;
+  $('screen').style.setProperty('--ar', picture.width / picture.height);
+  $('problem').textContent = '';
+  $('which-camera').hidden = true;
+  showTools();
+  cameraNote('');
+  sendPhoto();
+  deck.reset();
+  run();
+}
+
+// ---- canvas ----
+
+let brush = 'Red';
+let boardMoved = false; // it changed since it was last looked at
+let looking; // for new colors, once a change has settled
+board.onchange = () => {
+  boardMoved = true;
+  deck.peeked = null;
+  window.sheet?.refresh(); // the code follows a shape as it moves
+  if (onBoard()) $('photo').getContext('2d').drawImage(board.canvas, 0, 0);
+  clearTimeout(looking);
+  looking = setTimeout(() => { window.scenes?.draw(); if (onBoard()) worker.postMessage({ type: 'peek', at: -1 }); }, 400);
+  showTools();
+};
+
+let shownFrom = '';
+function showTools() {
+  const from = onBoard() ? 'canvas' : photo ? 'photo' : 'camera';
+  if (from !== shownFrom) { shownFrom = from; window.scenes?.draw(); } // scenes are described for what's playing
+  $('tools').hidden = !onBoard();
+  for (const [id, on] of [['draw', onBoard()], ['start', !!video.srcObject], ['open-photo', !!photo && !onBoard()]]) $(id).setAttribute('aria-pressed', on);
+  $('frame').classList.toggle('board', onBoard());
+  window.desk?.draw();
+  if (!onBoard()) return;
+  if (board.current) brush = board.current.color;
+  for (const b of $('with-picked').children) b.disabled = !board.current; // kept in place, so nothing below moves
+  $('undo-board').disabled = !board.past.length;
+  $('lock-board').setAttribute('aria-pressed', !!sound.lock);
+  $('tools-hint').textContent = sound.lock ? 'Shapes are locked. Drag anywhere on the picture to scratch.' : !board.shapes.length ? 'Pick a color, then drag a shape onto the canvas.'
+    : board.current ? 'Drag it to move it, or its corner to resize it. Pick a color to change it.' : 'Drag shapes up from here. Tap one to change it. Drag elsewhere to scratch.';
+  for (const b of $('add-shapes').children) {
+    b.disabled = board.shapes.length >= Board.MOST;
+    if (b.tagName === 'BUTTON') b.title = b.disabled ? `That’s as many shapes as fit (${Board.MOST})` : 'Drag it onto the canvas, or click to add one';
+  }
+  for (const b of $('paints').children) {
+    b.setAttribute('aria-pressed', b.title === brush);
+  }
+  for (const p of $('add-shapes').querySelectorAll('path')) p.setAttribute('fill', Board.PAINTS[brush]);
+}
+
+// Painting with a color that's switched off means you want to hear it.
+function hearable(name) {
+  if (settings?.colors.some((c) => c.name === name && !c.enabled)) toggleColor(name);
+}
+
+// carry lets a shape be dragged from its button onto the canvas. A plain click
+// still adds one.
+function carry(button, kind, d) {
+  let from = null;
+  let ghost = null;
+  let carried = false;
+  const drop = () => { ghost?.remove(); ghost = from = null; $('frame').classList.remove('dropping'); };
+  const over = (e) => { const r = overlay.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && r; };
+  button.title = `Drag it onto the canvas, or click to add a ${kind}`;
+  button.addEventListener('pointerdown', (e) => {
+    carried = false;
+    if (e.button || button.disabled) return;
+    from = [e.clientX, e.clientY];
+    button.setPointerCapture(e.pointerId);
+  });
+  button.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    if (!ghost) {
+      if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 6) return;
+      carried = true;
+      const scale = overlay.clientWidth / Board.WIDTH; // as big as it will be
+      const { w, h } = Board.sized({ kind, w: Board.sizeOf(kind)[0], h: Board.sizeOf(kind)[1] });
+      const unit = Board.outline(kind);
+      ghost = el(`<svg class="ghost" viewBox="-1 -1 2 2" preserveAspectRatio="none" width="${2 * w * scale}" height="${2 * h * scale}"><path d="${unit}" fill="${Board.PAINTS[brush]}"/></svg>`);
+      document.body.append(ghost);
+    }
+    ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
+    ghost.classList.toggle('over', !!over(e));
+    $('frame').classList.toggle('dropping', !!over(e));
+  });
+  button.addEventListener('pointerup', (e) => {
+    const r = ghost && over(e);
+    drop();
+    if (!r) return;
+    hearable(brush);
+    board.add(kind, brush, (e.clientX - r.left) / r.width * Board.WIDTH, (e.clientY - r.top) / r.height * Board.HEIGHT);
+    redraw();
+  });
+  button.addEventListener('pointercancel', drop);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ghost) drop(); });
+  button.addEventListener('click', (e) => { if (carried) { carried = false; e.stopImmediatePropagation(); } }, true);
+}
+
+$('add-shapes').append(...Object.entries({
+  circle: 'M12 3a9 9 0 1 0 .01 0Z', square: 'M4 4H20V20H4Z', triangle: 'M12 3L21 20H3Z', star: 'M12 2L15 9H22L16.500 13.500L18.500 21L12 16.500L5.500 21L7.500 13.500L2 9H9Z', hill: 'M1 19C7 19 7 6 12 6S17 19 23 19Z',
+}).map(([kind, d]) => {
+  const b = el(`<button class="btn" type="button" aria-label="Add a ${kind}" title="Add a ${kind}"><svg viewBox="0 0 24 24" width="24" height="24"><path d="${d}"/></svg></button>`);
+  b.onclick = () => { hearable(brush); board.add(kind, brush, (deck.head + 0.08) % 1 * Board.WIDTH); redraw(); }; // just ahead of the line, to be heard soon
+  carry(b, kind, d);
+  return b;
+}));
+$('paints').append(...Object.entries(Board.PAINTS).map(([name, css]) => {
+  const b = el(`<button class="paint" type="button" title="${name}" aria-label="${name}"></button>`);
+  b.style.background = css;
+  b.onclick = () => { brush = name; hearable(name); if (board.current) board.change({ color: name }); showTools(); };
+  return b;
+}));
+$('smaller').onclick = () => board.scale(0.8);
+$('bigger').onclick = () => board.scale(1.25);
+$('copy-shape').onclick = () => board.copy(Board.WIDTH / (deck.beats || 16));
+$('remove-shape').onclick = () => board.remove();
+$('wires-undo').after(el('<button id="keep-wires" class="btn" type="button" title="Scenes leave your wires alone, even ones you saved">Keep</button>'));
+$('keep-wires').onclick = () => { sound.keepWires = !sound.keepWires; saveSound(); window.desk.draw(); };
+$('keep-tempo').onclick = () => { sound.keepTempo = !sound.keepTempo; saveSound(); window.desk.draw(); };
+$('lock-board').onclick = () => { if (!sound.lock) { board.picked = -1; redraw(); } window.platform.setLock(!sound.lock); window.scenes?.draw(); };
+$('undo-board').onclick = () => board.undo();
+$('clear-board').onclick = () => board.replace([]);
+$('reset-board').onclick = () => board.replace(Board.START);
+$('draw').onclick = () => {
+  if (onBoard()) return;
+  const wasPaused = paused;
+  if (video.srcObject) silence();
+  showPhoto(board.canvas);
+  paused = wasPaused;
+  showPlay();
+};
+document.addEventListener('keydown', (e) => {
+  if (!onBoard() || document.activeElement.matches('textarea, input, select') || e.altKey) return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); board.undo(); return; }
+  if (!board.current || e.metaKey || e.ctrlKey) return;
+  const step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
+  if (step) board.change({ x: Math.max(0, Math.min(Board.WIDTH, board.current.x + step[0])), y: Math.max(0, Math.min(Board.HEIGHT, board.current.y + step[1])) });
+  else if (e.key === 'Delete' || e.key === 'Backspace') board.remove();
+  else if (e.key === 'Escape') { board.picked = -1; showTools(); redraw(); } else return;
+  e.preventDefault();
+});
+
+// 1 to 9 pick a scene, for switching without looking.
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
+  if (document.activeElement.matches('textarea, input:not([type=range]), select')) return;
+  document.querySelectorAll('#scenes [data-scene]')[e.key - 1]?.click();
+});
+
+// ---- play and pause ----
+// One button for everything: camera, photo, and the space bar.
+
+const ICONS = {
+  sun: '<circle cx="12" cy="12" r="4.500"/><path class="line" d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>',
+  moon: '<path d="M20.500 14.500A9 9 0 1 1 9.500 3.500a7.200 7.200 0 0 0 11 11z"/>',
+  play: '<path d="M6 4l14 8-14 8z"/>',
+  pause: '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>',
+  stop: '<path d="M5 5h14v14H5z"/>',
+  freeze: '<path class="line" d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3M3.500 11l4-1.500-.700-4M20.500 13l-4 1.500.700 4M20.500 11l-4-1.500.700-4M3.500 13l4 1.500-.700 4"/>',
+  loud: '<path d="M3 9h4l5-5v16l-5-5H3z"/><path class="line" d="M15.500 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13"/>',
+  muted: '<path d="M3 9h4l5-5v16l-5-5H3z"/><path class="line" d="M16 9l6 6M22 9l-6 6"/>',
+  line: '<path class="line" d="M3 5h18v14H3z" opacity=".5"/><path class="line" d="M12 2v20"/>',
+  solo: '<path class="line" d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M3 14h4v7H3zM17 14h4v7h-4z"/>',
+};
+function icon(name) { return el(`<svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${ICONS[name]}</svg>`); }
+
+function setPaused(to) {
+  if (to === paused) return;
+  paused = to;
+  if (!paused) {
+    wakeSynth();
+    if (deck.on && settings?.beat.style !== 'off') deck.v = deck.bpm / 60 / deck.beats; // up to speed at once, so the beat starts with it
+    alignBeat();
+    deck.last = performance.now();
+    if (!photo) video.play().catch(() => {});
+  } else if (photo && deck.on) {
+    deck.stopping = deck.v > 0 ? deck.v : 0; // the sound winds down with the record
+  } else {
+    video.pause();
+    deck.v = 0;
+    deck.lift();
+    ask('POST', '/api/panic').catch(() => {});
+  }
+  showPlay();
+}
+// alignBeat keeps the clock's bars with the line, so the beat starts where the
+// picture does. Without a line it starts a bar now.
+function alignBeat(beat = deck.on ? deck.head * deck.beats : 0) {
+  if (settings && settings.beat.style !== 'off') ask('POST', '/api/align', { beat, at: performance.timeOrigin + performance.now() }).catch(() => {});
+}
+function showPlay() {
+  $('play').replaceChildren(icon(paused ? 'play' : 'pause'));
+  $('play').setAttribute('aria-label', paused ? 'Play' : 'Pause');
+  $('play').title = `${paused ? 'Play' : 'Pause'} (space)`;
+  $('play').classList.toggle('go', paused);
+  $('big-play').hidden = !paused || !!synth; // only the first time: after that it would hide the picture
+}
+$('play').onclick = $('big-play').onclick = () => setPaused(!paused);
+
+// Freeze holds the line where it is, and what it's on goes on sounding.
+function setFrozen(to) {
+  if (to && !deck.on) return;
+  deck.frozen = to;
+  if (to) setPaused(false); // it's for listening to a place
+  deck.show();
+}
+$('freeze').append(icon('freeze'));
+$('freeze').onclick = () => setFrozen(!deck.frozen);
+$('stop').append(icon('stop'));
+$('stop').onclick = () => {
+  setPaused(true);
+  deck.reset();
+  synth?.turn(0, null);
+  ask('POST', '/api/panic').catch(() => {});
+  if (photo) redraw();
+};
+
+// setLine sets how many beats a line takes to cross, for pictures (scan) and
+// for the camera (cameraScan). With 0 there's none, and all of it plays at once.
+function setLine(next) {
+  let changed = false;
+  for (const k of ['scan', 'cameraScan']) {
+    const beats = Number(next[k] ?? NaN);
+    if (![0, 8, 16, 32].includes(beats) || beats === sound[k]) continue;
+    sound[k] = beats;
+    if (beats) sound.lastLine = beats;
+    changed = true;
+  }
+  if (!deck.on) deck.frozen = false;
+  if (changed) saveSound();
+  deck.show();
+  return changed;
+}
+function pickLine(beats) {
+  if (!setLine({ [photo ? 'scan' : 'cameraScan']: beats })) return;
+  synth?.turn(0, null);
+  ask('POST', '/api/panic').catch(() => {});
+  redraw();
+  window.desk?.draw(); // some settings work differently with a line
+  window.wires?.refresh();
+  window.scenes?.draw();
+}
+$('line').append(icon('line'), 'Line');
+$('line').onclick = () => pickLine(deck.on ? 0 : sound.lastLine || 16);
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.activeElement.matches('textarea, input:not([type=range]), select')) return;
+  if (e.key === 'f' || e.key === 'F') setFrozen(!deck.frozen);
+  else if (e.key === 'm' || e.key === 'M') $('mute').click();
+});
+let byKeys = false; // getting about with Tab, not a mouse or finger
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') byKeys = true; }, true);
+document.addEventListener('pointerdown', () => { byKeys = false; }, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const at = document.activeElement;
+  if (at.matches('textarea, input:not([type=range]), select')) return;
+  if (at.matches('button, summary, [tabindex]') && byKeys) return; // the keyboard is pressing that instead
+  e.preventDefault();
+  if (!e.repeat) setPaused(!paused);
+});
+
+// ---- playhead ----
+// It behaves like a record. Left alone it turns at the tempo's speed. Grab it
+// (on the picture or the slider) and it goes where your hand goes, sounding
+// like it; let go and it swings back to speed, or stops if it's paused.
+// Paused, it's silent until you move it.
+
+const deck = {
+  head: 0, // 0..1 across the photo
+  from: 0, // where it was when last played
+  v: 0, // its speed, photos per second
+  bpm: 90,
+  hand: null, // where the hand has it, while held
+  resting: false, // paused and stopped: nothing to play
+  aligned: 0, // when the beat was last brought in step
+  last: 0,
+
+  frozen: false, // held still by the Freeze button, and playing
+
+  get line() { return photo ? sound.scan : sound.cameraScan; },
+  get on() { return this.line > 0; },
+  // The menu counts in bars of 4.
+  get beats() { return (this.line || 16) / 4 * (settings?.compose.beats_per_bar || 4); },
+
+  reset() {
+    Object.assign(this, { head: 0, from: 0, v: 0, hand: null, resting: false, frozen: false, peeked: null, last: performance.now() });
+    this.show();
+  },
+
+  show() {
+    const here = this.on && !!(photo || video.srcObject);
+    $('scrub').hidden = !here;
+    $('scrub').value = this.head;
+    $('frame').classList.toggle('deck', here);
+    $('scan').value = String(this.line);
+    $('line').setAttribute('aria-pressed', this.on);
+    $('line').title = this.on ? 'A line crosses the picture and plays what it meets. Turn it off to play the whole picture at once' : 'The whole picture plays at once. Turn it on for a line that crosses it and plays what it meets';
+    $('freeze').disabled = !this.on;
+    $('freeze').setAttribute('aria-pressed', this.frozen);
+    $('freeze').title = !this.on ? 'Freeze holds the line still. Turn the line on first' : this.frozen ? 'Let the line move again (F)' : 'Freeze: hold the line here and keep playing (F)';
+  },
+
+  // step moves the record on and reports whether there's anything to play.
+  step() {
+    this.turning = true;
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000));
+    this.last = now;
+    const own = paused || this.frozen ? 0 : this.bpm / 60 / this.beats;
+    if (this.hand !== null) {
+      // The picture is a loop, so the short way round is the way it went.
+      const moved = this.hand - this.head - Math.round(this.hand - this.head);
+      this.v += (moved / dt - this.v) * (1 - Math.exp(-dt / 0.03));
+      this.head = wrap(this.head + moved);
+    } else if (this.frozen && !paused) {
+      this.v = 0; // at once, with no winding down
+    } else {
+      this.v += (own - this.v) * (1 - Math.exp(-dt / (paused ? 0.12 : 0.2)));
+      this.head = wrap(this.head + this.v * dt);
+    }
+    const loose = this.hand !== null || Math.abs(this.v - own) > 0.03;
+    if (loose) {
+      const rate = Math.max(-4, Math.min(4, this.v / 0.35));
+      // Slow moves let you hear what's under the needle; fast ones scratch.
+      const x = Math.max(0, Math.min(1, (Math.abs(rate) - 0.3) / 1.1));
+      synth?.turn(this.stopping ? this.v / this.stopping : rate, this.stopping ? 1 : 0.92 * x * x * (3 - 2 * x));
+    } else {
+      this.stopping = 0;
+      synth?.turn(0, paused ? 1 : null); // a stopped record is silent
+    }
+    // The clock and the line keep their own time, so they'd drift apart.
+    if (loose) this.aligned = 0;
+    else if (!paused && !this.frozen && now - this.aligned > 1000 && Math.abs(this.v - own) < own * 0.02) { this.aligned = now; alignBeat(); }
+    if (document.activeElement !== $('scrub') || this.hand === null) $('scrub').value = this.head;
+    if (paused && !loose) {
+      if (!this.resting) ask('POST', '/api/panic').catch(() => {});
+      this.resting = true;
+      this.from = this.head;
+      return false;
+    }
+    this.resting = false;
+    this.peeked = null;
+    return true;
+  },
+
+  // span is what the line has passed since the last picture.
+  span() {
+    // Across the edge it only plays the side it landed on.
+    const from = Math.abs(this.head - this.from) > 0.5 ? this.head : this.from;
+    this.from = this.head;
+    return { from, to: this.head, speed: this.v };
+  },
+
+  // lift ends the record once there's no line, however that came about: a
+  // stopped one is silent, and one winding down would never finish.
+  lift() {
+    if (!this.turning) return;
+    this.turning = false;
+    this.stopping = 0;
+    this.hand = null;
+    synth?.turn(0, null);
+    if (paused) ask('POST', '/api/panic').catch(() => {});
+  },
+
+  grab(at) {
+    if (!photo && paused) return; // a paused camera has nothing to scratch
+    wakeSynth(); 
+    this.hand = at;
+    this.stopping = 0;
+  },
+  letGo() { this.hand = null; },
+};
+const wrap = (x) => x - Math.floor(x);
+
+{
+  const scrub = $('scrub');
+  let sliding = false;
+  let idle;
+  scrub.onpointerdown = () => { sliding = true; };
+  scrub.oninput = () => {
+    deck.grab(Math.min(0.999, Number(scrub.value)));
+    clearTimeout(idle);
+    if (!sliding) idle = setTimeout(() => deck.letGo(), 150); // arrow keys
+  };
+  for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { if (sliding) { sliding = false; deck.letGo(); } });
+
+  // On the picture: drag anywhere to turn the record, click to jump there.
+  let start = null;
+  const spot = (e) => {
+    const b = overlay.getBoundingClientRect();
+    const scale = Board.WIDTH / b.width;
+    return [(e.clientX - b.left) * scale, (e.clientY - b.top) * scale, (e.pointerType === 'touch' ? 22 : 8) * scale];
+  };
+  overlay.onpointerdown = (e) => {
+    if (onBoard() && !sound.lock) {
+      const held = board.press(...spot(e));
+      showTools();
+      redraw();
+      if (held) { overlay.setPointerCapture(e.pointerId); return; }
+    }
+    if (!deck.on || (!photo && paused)) return;
+    overlay.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, head: deck.head, moved: false };
+    deck.grab(deck.head);
+  };
+  overlay.onpointermove = (e) => {
+    if (board.drag) { board.move(...spot(e)); redraw(); return; }
+    if (onBoard() && sound.lock) overlay.style.cursor = '';
+    else if (onBoard() && !start) overlay.style.cursor = { true: 'nwse-resize', false: 'move' }[!!board.hit(...spot(e))?.handle && 'true'] || (board.hit(...spot(e)) ? 'move' : '');
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    if (Math.abs(dx) > 3) start.moved = true;
+    if (start.moved) deck.grab(start.head + dx / overlay.clientWidth);
+  };
+  overlay.onpointerup = overlay.onpointercancel = (e) => {
+    board.release();
+    if (!start) return;
+    if (!start.moved && e.type === 'pointerup') {
+      const r = overlay.getBoundingClientRect();
+      deck.head = deck.from = wrap((e.clientX - r.left) / r.width);
+    }
+    start = null;
+    deck.letGo();
+  };
+}
+
+let photoDetail = -1;
+function sendPhoto(isNew = true) {
+  boardMoved = false;
+  photoDetail = settings.detection.process_width;
+  const most = photoDetail || 1280; // "Detail" in the panel
+  const scale = Math.min(1, most / Math.max(photo.width, photo.height));
+  small.width = Math.max(1, Math.round(photo.width * scale));
+  small.height = Math.max(1, Math.round(photo.height * scale));
+  smallCtx.setTransform(1, 0, 0, 1, 0, 0);
+  smallCtx.fillStyle = '#fff'; // behind see-through PNGs
+  smallCtx.fillRect(0, 0, small.width, small.height);
+  smallCtx.drawImage(photo, 0, 0, small.width, small.height);
+  const pixels = smallCtx.getImageData(0, 0, small.width, small.height).data.buffer;
+  worker.postMessage({ type: 'photo', pixels, w: small.width, h: small.height, drawing: onBoard() }, [pixels]);
+  if (isNew) worker.postMessage({ type: 'peek', at: -1, isNew });
+}
+
+document.querySelectorAll('.open-photo').forEach((b) => { b.onclick = () => $('photo-file').click(); });
+$('photo-file').onchange = (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file && settings) openPhoto(file);
+};
+$('frame').ondragover = (e) => e.preventDefault();
+$('frame').ondrop = (e) => {
+  e.preventDefault();
+  const file = [...e.dataTransfer.files].find((f) => f.type.startsWith('image/'));
+  if (file && settings) openPhoto(file);
+};
+deck.show();
+$('scan').onchange = (e) => {
+  e.target.blur();
+  pickLine(Number(e.target.value));
+};
+
+async function start() {
+  if (video.srcObject) { // it's on: turn it off
+    silence();
+    showPhoto(board.canvas);
+    setPaused(true);
+    return;
+  }
+  $('start').disabled = true;
+  $('problem').textContent = '';
+  try {
+    if (!navigator.mediaDevices) throw new DOMException('', 'InsecureContext');
+    wakeSynth();
+    silence();
+    await openCamera();
+    deck.reset();
+    adapted = false;
+    suggested = '';
+    cameraNote('');
+    showTools();
+    window.wires?.refresh();
+    paused = false;
+    showPlay();
+    run();
+  } catch (err) {
+    fail({
+      NotAllowedError: 'The camera is blocked. Allow it for this page in your browser, then try again.',
+      NotFoundError: 'No camera found on this device. A photo works too.',
+      NotReadableError: 'Another app is using the camera. Close it, then try again.',
+      InsecureContext: 'The camera only works on a secure (https) address.',
+    }[err.name] || `The camera didn't start (${err.message || err.name}).`);
+  } finally {
+    $('start').disabled = false;
+  }
+}
+
+function fail(message) {
+  if (!crashed && !photo) showPhoto(board.canvas);
+  paused = true;
+  showPlay();
+  $('problem').textContent = message;
+}
+
+function silence() {
+  running = false;
+  ask('POST', '/api/panic').catch(() => {});
+}
+
+function run() {
+  if (running) return;
+  running = true;
+  wake();
+  busy = false;
+  nextPicture();
+}
+
+const onCamera = video.requestVideoFrameCallback
+  ? (fn) => video.requestVideoFrameCallback(fn)
+  : (fn) => setTimeout(fn, 16);
+// The browser may stop reporting camera pictures while the page is covered or
+// in the background. Carry on without it: people play with other windows open.
+const onPicture = (fn) => {
+  if (photo) return setTimeout(fn, 20);
+  let done = false;
+  const once = () => { if (!done) { done = true; fn(); } };
+  onCamera(once);
+  return setTimeout(once, 200);
+};
+let sentAt = 0;
+let pictureWaiting = false;
+function nextPicture() {
+  if (pictureWaiting && pictureWaiting === (photo || video.srcObject)) return;
+  const source = pictureWaiting = photo || video.srcObject;
+  onPicture(() => {
+    if (pictureWaiting !== source) return; // switched between camera and photo meanwhile
+    pictureWaiting = null;
+    if (!running) return;
+    if (busy && performance.now() - sentAt > 3000) busy = false; // its answer got lost
+    if (!busy) sentAt = performance.now();
+    if (photo && !busy) {
+      if (onBoard() && boardMoved) sendPhoto(false);
+      if (photoDetail !== settings.detection.process_width) sendPhoto();
+      if (!deck.on) {
+        deck.lift();
+        if (!paused) {
+          busy = true;
+          worker.postMessage({ type: 'scan', from: -1, to: -1, speed: 0 });
+        }
+      } else if (deck.step()) {
+        busy = true;
+        worker.postMessage({ type: 'scan', ...deck.span(), paused });
+      } else if (deck.peeked !== deck.head) {
+        deck.peeked = deck.head;
+        worker.postMessage({ type: 'peek', at: deck.head });
+      }
+    } else if (!photo && !paused && !busy && settings && video.videoWidth) {
+      if (deck.on) deck.step(); else deck.lift();
+      sendPicture(deck.on ? deck.span() : { from: -1, to: -1, speed: 0 });
+    }
+    nextPicture();
+  });
+}
+
+let detail = null; // the "Detail" last asked for
+let most = Infinity; // the widest this computer has kept up with
+let lowered = false; // and whether that's less than asked for
+function sendPicture(span) {
+  const { videoWidth: vw, videoHeight: vh } = video;
+  let width = settings.detection.process_width || vw; // "Detail" in the panel
+  // Playing in time matters more than detail, so a slow computer gets less.
+  // Choosing a detail tries it again.
+  if (detail !== settings.detection.process_width) { detail = settings.detection.process_width; slow = 0; most = Infinity; }
+  if (slow > 45 && Math.min(vw, width, most) > 640) {
+    most = Math.min(vw, width, most) > 960 ? 960 : 640;
+    slow = 0;
+    if (lowered) lowered = false; // say the new size
+  }
+  const lower = most < Math.min(vw, width);
+  width = Math.min(width, most);
+  if (lower !== lowered) {
+    lowered = lower;
+    setTimeout(() => window.desk?.draw());
+  }
+  const w = Math.min(vw, width);
+  const h = Math.round(vh * w / vw);
+  if (small.width !== w || small.height !== h) {
+    small.width = w;
+    small.height = h;
+    $('screen').style.setProperty('--ar', vw / vh);
+  }
+  smallCtx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
+  smallCtx.drawImage(video, 0, 0, w, h);
+  const pixels = smallCtx.getImageData(0, 0, w, h).data.buffer;
+  busy = true;
+  worker.postMessage({ type: 'frame', pixels, w, h, ...span }, [pixels]);
+}
+
+// Trace what's in view along its own outline, in a light tint of its color:
+// bright and glowing while it sounds.
+let drawn = [];
+const PICKED = '#8fd3ff'; // the box around the shape being edited
+const redraw = () => draw(drawn);
+function draw(objects) {
+  drawn = objects;
+  const ratio = devicePixelRatio || 1;
+  const w = overlay.width = overlay.clientWidth * ratio;
+  const h = overlay.height = overlay.clientHeight * ratio;
+  const ctx = overlay.getContext('2d');
+  outline(ctx, w, h, ratio, objects, () => {
+    const s = onBoard() && board.current;
+    if (!s) return;
+    const scale = w / Board.WIDTH;
+    ctx.setLineDash([6 * ratio, 5 * ratio]);
+    ctx.lineWidth = 1.5 * ratio;
+    ctx.strokeStyle = PICKED;
+    ctx.strokeRect((s.x - s.w) * scale, (s.y - s.h) * scale, 2 * s.w * scale, 2 * s.h * scale);
+    ctx.setLineDash([]);
+    ctx.fillStyle = PICKED;
+    ctx.beginPath();
+    ctx.arc((s.x + s.w) * scale, (s.y + s.h) * scale, 8 * ratio, 0, 7);
+    ctx.fill();
+  });
+  renderSeen(objects);
+}
+// outline draws what's playing and the line; marks go in between.
+function outline(ctx, w, h, ratio, objects, marks) {
+  const rgb = new Map(settings.colors.map((c) => [c.name, c.rgb]));
+  ctx.lineJoin = 'round';
+  for (const o of objects) {
+    const [x, y, bw, bh] = o.box;
+    const color = rgb.get(o.color) || [255, 255, 255];
+    const light = Math.max(...color) > 200 && Math.min(...color) > 150; // white and the like need a darker line to show
+    const tint = (part) => color.map((v) => Math.round(light ? v * (1 - part) : v + (255 - v) * part)).join(' ');
+    const line = new Path2D();
+    if (o.shape) {
+      for (let i = 0; i < o.shape.line.length; i += 2) line.lineTo((x + o.shape.line[i] / 1000 * bw) * w, (y + o.shape.line[i + 1] / 1000 * bh) * h);
+      line.closePath();
+    } else line.roundRect(x * w, y * h, bw * w, bh * h, 6 * ratio);
+    if (o.sounding) {
+      ctx.fillStyle = `rgb(${tint(0.5)} / .3)`;
+      ctx.fill(line);
+      ctx.shadowColor = `rgb(${tint(0.3)})`;
+      ctx.shadowBlur = 14 * ratio;
+    }
+    ctx.lineWidth = (o.sounding ? 3 : 1.5) * ratio;
+    ctx.strokeStyle = `rgb(${tint(0.45)} / ${o.sounding ? 1 : 0.8})`;
+    ctx.stroke(line);
+    ctx.shadowBlur = 0;
+  }
+  marks?.();
+  if (deck.on && (photo || video.srcObject)) {
+    const { head } = deck;
+    ctx.fillStyle = 'rgb(0 0 0 / .5)';
+    ctx.fillRect(head * w - 2.5 * ratio, 0, 5 * ratio, h);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(head * w - ratio, 0, 2 * ratio, h);
+  }
+}
+
+// Tapping a color turns it off or back on: walls and clothes get in the way.
+function seenColor(c, does) {
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.color = c.name;
+  b.title = `${does} ${c.name.replace(/_/g, ' ')}`;
+  b.append(colorSquare(c.rgb), c.name.replace(/_/g, ' '));
+  li.append(b);
+  return li;
+}
+async function toggleColor(name) {
+  const colors = settings.colors.map((c) => (c.name === name ? { ...c, enabled: !c.enabled } : c));
+  window.panel.use(await window.platform.api('PATCH', '/api/settings', { colors }));
+  lastSeen.delete(name);
+  if (photo) worker.postMessage({ type: 'peek', at: -1 });
+  deck.peeked = null;
+  window.scenes?.draw();
+}
+// The row redraws as things come and go, so a tap counts from its start.
+stage.addEventListener('pointerdown', (e) => { const b = e.target.closest('#seen [data-color]'); if (b && e.button === 0) { e.preventDefault(); toggleColor(b.dataset.color); } });
+stage.addEventListener('click', (e) => { const b = e.target.closest('#seen [data-color]'); if (b && e.detail === 0) toggleColor(b.dataset.color); });
+
+// The colors in view, by name; lit while they sound. It keeps the settings'
+// order, and a color for a moment after it goes, so the row doesn't flicker.
+const lastSeen = new Map();
+const motion = new Map(); // color → how fast it's been moving lately, in frame-widths a second
+let seenShown = null;
+function renderSeen(objects) {
+  const now = performance.now();
+  const count = new Map();
+  const playing = new Set();
+  for (const [c, v] of motion) motion.set(c, v * 0.95);
+  for (const o of objects) {
+    motion.set(o.color, Math.max(motion.get(o.color) || 0, (o.speed || 0) * 0.5));
+    lastSeen.set(o.color, now);
+    count.set(o.color, (count.get(o.color) || 0) + 1);
+    if (o.sounding) playing.add(o.color);
+  }
+  const colors = settings.colors.filter((c) => (paused ? count.has(c.name) : now - lastSeen.get(c.name) < 400));
+  if (!photo) suggest(colors.map((c) => c.name).join());
+  const key = colors.map((c) => c.name + count.get(c.name) + playing.has(c.name)).join() + running + settings.colors.filter((c) => c.enabled).length;
+  if (key === seenShown) return;
+  seenShown = key;
+  for (const row of $('color-sounds').children) {
+    row.classList.toggle('sounding', playing.has(row.dataset.color));
+    row.classList.toggle('seen', colors.some((c) => c.name === row.dataset.color));
+  }
+  $('seen').replaceChildren(...colors.map((c) => {
+    const li = seenColor(c, 'Turn off');
+    li.classList.toggle('sounding', playing.has(c.name));
+    const n = count.get(c.name) || 1;
+    if (n > 1) li.firstChild.append(` ×${n}`);
+    return li;
+  }));
+  if (!colors.length && running) $('seen').append(Object.assign(document.createElement('li'), { className: 'muted', textContent: deck.on ? 'No color under the line' : 'No colors in view' }));
+}
+
+// On camera, what wires suggest follows what's been in view for a moment.
+let suggested = '';
+let suggesting = 0;
+let slow = 0; // ms a detailed camera picture takes
+let adapted = false; // to this camera; once, so scenes don't shift while you play
+function suggest(names) {
+  if (names === suggested || !names) { clearTimeout(suggesting); suggesting = 0; return; }
+  suggesting ||= setTimeout(() => { suggesting = 0; suggested = names; window.wires?.refresh(); if (!adapted) { adapted = true; window.scenes?.pictureChanged(); } }, 1500);
+}
+
+$('start').onclick = start;
+$('which-camera').onchange = async (e) => {
+  silence();
+  cameraId = e.target.value;
+  closeCamera();
+  await start();
+};
+$('mute').onclick = () => {
+  sound.muted = !sound.muted;
+  saveSound();
+  renderMute();
+};
+function renderMute() {
+  $('mute').replaceChildren(icon(sound.muted ? 'muted' : 'loud'));
+  $('mute').setAttribute('aria-label', 'Mute');
+  $('mute').setAttribute('aria-pressed', sound.muted);
+  $('mute').title = sound.muted ? 'Unmute (M)' : 'Mute (M)';
+  synth?.out.gain.setTargetAtTime(loudness(), synth.ctx.currentTime, 0.02);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) wake();
+});
+
+// ---- sound watch ----
+// Four times a second: is there sound when there should be? If not, say why
+// under the picture, and restart the sound if it has died.
+
+const levels = new Float32Array(2048);
+const watch = { clock: 0, since: 0, restarted: 0 };
+function whyQuiet(level) {
+  const now = performance.now();
+  const { ctx } = synth;
+  if (ctx.state === 'closed') return ['the sound had stopped, so it was restarted.', true];
+  if (ctx.state !== 'running') return ['the browser has paused the sound. Click anywhere.', false];
+  if (watch.still > 1000) return ['the sound had frozen, so it was restarted.', true];
+  if (Number.isNaN(level)) return ['the sound had broken, so it was restarted.', true];
+  if (!settings.colors.some((c) => c.enabled)) return ['every color is turned off.', false];
+  if (solo.length && ![...synth.voices.keys()].some((key) => synth.hears(key.split('/')[0]))) return [`you’re hearing only ${solo.map((n) => n.replace(/_/g, ' ')).join(' and ')}, which isn’t playing right now.`, false];
+  if (level > 0.0003) return null;
+  if (sound.volume < 0.05) return ['the mixer’s volume is all the way down.', false];
+  if (now - answeredAt > 1500) return ['pictures have stopped coming in.', false];
+  if (synth.voices.size) {
+    const ports = [...synth.voices.keys()].map((key) => synth.portOf(key.split('/')[0]));
+    if (ports.every((p) => p.heard.offset.value < 0.05)) return ['the mixer has these colors turned all the way down.', false];
+    if (ports.every((p) => p.loud.offset.value < 0.05)) return ['a wire has turned the loudness down to nothing.', false];
+    if (ports.every((p) => p.loud.offset.value < 0.05 || p.dark.offset.value < -5000)) return ['a wire has turned the brightness down so far that these notes can’t be heard.', false];
+    return ['notes were playing but silent, so the sound was restarted.', true];
+  }
+  if (status?.too_big?.length) return [`${status.too_big.map((n) => n.replace(/_/g, ' ')).join(' and ')} fills too much of the picture to play. Move it back a little.`, false];
+  if (![...lastSeen.values()].some((at) => now - at < 500)) return [deck.on ? 'the line isn\'t on a color.' : 'there\'s no color in view.', false];
+  return [settings.play.mode === 'pulse' && settings.arrangement !== 'band' ? 'this scene plays when something moves.' : 'colors are in view, but no notes are playing.', false];
+}
+
+setInterval(() => {
+  if (!synth || !settings) return;
+  const now = performance.now();
+  watch.still = synth.ctx.currentTime !== watch.clock || synth.ctx.state !== 'running' ? 0 : (watch.still || 0) + Math.min(1000, now - (watch.at || now)); // a hidden page is asked less often
+  watch.at = now;
+  watch.clock = synth.ctx.currentTime;
+  if (!running || paused || sound.muted || deck.hand !== null || sound.output === 'midi') {
+    watch.since = 0;
+    $('quiet').textContent = running && !paused && sound.muted ? 'Muted.' : '';
+    return;
+  }
+  synth.meter.getFloatTimeDomainData(levels);
+  const level = Math.sqrt(levels.reduce((sum, v) => sum + v * v, 0) / levels.length);
+  const quiet = whyQuiet(level);
+  if (!quiet) {
+    watch.since = 0;
+    if (now - watch.restarted > 6000) $('quiet').textContent = '';
+    return;
+  }
+  watch.since ||= now;
+  if (now - watch.since < 1200) return;
+  const [why, dead] = quiet;
+  $('quiet').textContent = `Quiet: ${why}`;
+  if (dead && now - watch.restarted > 5000) {
+    watch.restarted = now;
+    watch.since = 0;
+    restartSound();
+  }
+}, 250);
+
+// restartSound throws the audio away and starts again; the instrument then
+// plays whatever is in view afresh.
+function restartSound() {
+  const old = synth;
+  synth = null;
+  old.ctx.onstatechange = null;
+  old.ctx.close().catch(() => {});
+  wakeSynth();
+  ask('POST', '/api/panic').catch(() => {});
+}
+
+// ---- sounds ----
+
+const colorOf = (port) => settings.colors.find((c) => c.port === port)?.name || port;
+const roleOf = (color) => (settings.arrangement === 'band' ? settings.band.roles[color] || 'off' : '');
+const soundFor = (port) => {
+  if (port === settings.beat.port) return sound.kit || ROOMS[sound.room].sounds.drum;
+  const color = colorOf(port);
+  return synth.sound(color, roleOf(color), sound.colors[color]);
+};
+
+// ---- mixer ----
+
+// mix puts the faders where the settings are, and the sound with them.
+const strips = new Map(); // id: { row, fader, port }
+function mix() {
+  if (!settings) return;
+  const colors = settings.colors.filter((c) => c.enabled);
+  const { beat } = settings;
+  synth?.setLevels(new Map([...colors.map((c) => [c.port, sound.levels[c.name] ?? 1]), [beat.port, Math.max(1, beat.level)]]), beat.port);
+  const want = [['beat', 'Beat'], ...colors.map((c) => [`color ${c.name}`, c.name.replace(/_/g, ' '), c]), ['all', 'All']];
+  if (want.map(([id]) => id).join() !== [...strips.keys()].join()) {
+    strips.clear();
+    for (const [id, name, c] of want) {
+      const row = el('<label class="strip"><output></output><span class="slot"><i></i><input type="range" min="0" max="2" step="0.05"></span><span class="who"></span></label>');
+      const fader = row.querySelector('input');
+      fader.dataset.strip = id;
+      if (id === 'all') fader.max = 1;
+      fader.setAttribute('aria-label', id === 'all' ? 'Overall volume' : `${name} level`);
+      row.title = id === 'all' ? 'Everything. Scenes leave this alone.' : `${name}: 100% is normal. Double-click to go back to it.`;
+      if (c) row.querySelector('.who').append(colorSquare(c.rgb));
+      row.querySelector('.who').append(Object.assign(document.createElement('span'), { textContent: name }));
+      const move = (v) => {
+        if (id === 'beat') { // the same control as Level, under Music
+          const level = document.querySelector('#beat-row [data-path="beat.level"]');
+          level.value = v;
+          level.dispatchEvent(new Event('input', { bubbles: true }));
+          settings.beat.level = v;
+        } else if (c) sound.levels = cleanLevels({ ...sound.levels, [c.name]: v });
+        else { sound.volume = v; renderMute(); }
+        saveSound();
+        mix();
+        window.scenes?.draw();
+        window.sheet?.refresh();
+      };
+      fader.oninput = () => move(Number(fader.value));
+      fader.ondblclick = () => move(id === 'beat' ? 0.7 : 1);
+      strips.set(id, { row, fader, c, port: c ? c.port : id === 'beat' && beat.port });
+    }
+    $('strips').replaceChildren(...[...strips.values()].map((s) => s.row));
+  }
+  for (const [id, { row, fader, c }] of strips) {
+    const v = id === 'beat' ? beat.level : c ? sound.levels[c.name] ?? 1 : sound.volume;
+    fader.value = v;
+    row.querySelector('output').textContent = `${Math.round(v * 100)}%`;
+    row.classList.toggle('off', id === 'beat' && beat.style === 'off');
+    row.classList.toggle('moved', id !== 'beat' && v !== 1);
+    fader.disabled = id === 'all' && sound.output === 'midi';
+  }
+  window.desk?.live();
+  const n = Object.keys(sound.levels).filter((k) => colors.some((c) => c.name === k)).length;
+  $('mixer').querySelector('.now').textContent = n ? `${n} color${n > 1 ? 's' : ''} moved. Double-click a fader to put it back.` : 'How loud each thing is. The bars show what it’s adding right now.';
+}
+// The Sound card shows the sounds or the mixer.
+const TAB_KEY = 'chromesthesia-sound-tab';
+function soundTab(id) {
+  for (const b of $('sound-tabs').children) {
+    b.setAttribute('aria-pressed', b.dataset.tab === id);
+    $(b.dataset.tab).hidden = b.dataset.tab !== id;
+  }
+  store.set(TAB_KEY, id);
+}
+for (const b of $('sound-tabs').children) b.onclick = () => soundTab(b.dataset.tab);
+soundTab(store.get(TAB_KEY) === 'mixer' ? 'mixer' : 'sounds-pane');
+// The bars behind the faders show what each one is adding.
+const wave = new Float32Array(1024);
+setInterval(() => {
+  if (!synth || document.hidden || $('mixer').hidden || !$('colors-card').open) return;
+  for (const [id, s] of strips) {
+    const meter = id === 'all' ? synth.meter : synth.ports.get(s.port)?.meter;
+    let peak = 0;
+    if (meter) { meter.getFloatTimeDomainData(wave); for (const v of wave) peak = Math.max(peak, Math.abs(v)); }
+    const at = peak > 0 ? Math.max(0, Math.min(1, 1 + Math.log10(peak) * 20 / 42)) : 0; // 42 dB from bottom to top
+    s.shown = Math.max(at, (s.shown || 0) - 0.05);
+    s.row.style.setProperty('--level', s.shown.toFixed(3));
+  }
+}, 50);
+
+// Solo is for listening closer, so it isn't kept: a scene or a reload ends it.
+function setSolo(names) {
+  solo = names.filter((n) => settings.colors.some((c) => c.name === n && c.enabled));
+  synth?.setSolo(solo.length ? new Set(settings.colors.filter((c) => solo.includes(c.name)).map((c) => c.port)) : null);
+}
+
+$('shape-guide').append(...Object.entries(FAMILIES).flatMap(([name, { shape }]) => [Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: shape })]));
+$('shape-guide').after(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'A circle plays each sound as it is. With the line on, organs, voices, winds and bells are also louder where a shape is taller. Shape at 0% turns all of this off.' }));
+const groupOf = (label, options) => {
+  const g = Object.assign(document.createElement('optgroup'), { label });
+  g.append(...options);
+  return g;
+};
+
+// One row per color: on or off, its part in a band, and its sound.
+const PARTS = { bass: 'Bass', pad: 'Chords', arp: 'Broken chords', lead: 'Melody', color: 'Sparkle', drum: 'Drums', off: 'Silent' };
+function renderSounds() {
+  mix();
+  if (solo.some((n) => !settings.colors.some((c) => c.name === n && c.enabled))) setSolo(solo); // one was turned off
+  const box = $('color-sounds');
+  card.querySelector('.now').textContent = sound.output === 'midi' ? 'MIDI ports' : 'Built-in';
+  $('builtin').hidden = sound.output !== 'builtin';
+  const kept = Object.keys(sound.colors).map((c) => c.replace(/_/g, ' '));
+  $('colors-card').querySelector('.now').textContent = sound.room;
+  $('room-about').textContent = ROOMS[sound.room].about + (kept.length ? `. ${kept.length > 2 ? `${kept.length} colors keep` : `${kept.join(' and ')} ${kept.length > 1 ? 'keep' : 'keeps'}`} the sound you chose` : '');
+  const at = box.contains(document.activeElement) && document.activeElement;
+  if (at?.tagName === 'SELECT') return; // don't fight the user
+  const band = settings.arrangement === 'band';
+  box.classList.toggle('band', band);
+  const square = (c, does) => {
+    const b = el('<button class="square-btn" type="button"></button>');
+    b.title = `${does} ${c.name.replace(/_/g, ' ')}`; // names come from files, so never as HTML
+    b.ariaLabel = b.title;
+    b.append(colorSquare(c.rgb));
+    b.onclick = () => toggleColor(c.name);
+    return b;
+  };
+  // Colors keep their places when they're off. Black, white and grays, mostly
+  // walls and clothes, only take one up when they're on.
+  const plain = (c) => Math.max(...c.rgb) - Math.min(...c.rgb) < 40;
+  const rows = [...settings.colors.filter((c) => !plain(c)), ...settings.colors.filter((c) => plain(c) && c.enabled)];
+  box.replaceChildren(...rows.map((c) => {
+    const row = el('<div class="color-row"><span class="name"></span></div>');
+    const alone = solo.includes(c.name);
+    row.classList.toggle('hushed', solo.length > 0 && !alone);
+    row.dataset.color = c.name;
+    row.classList.toggle('off', !c.enabled);
+    row.prepend(square(c, c.enabled ? 'Turn off' : 'Turn on'));
+    row.querySelector('.name').textContent = c.name.replace(/_/g, ' ');
+    const role = roleOf(c.name);
+    if (band) {
+      const part = document.createElement('select');
+      part.setAttribute('aria-label', `${c.name} part`);
+      part.append(...Object.entries(PARTS).map(([id, label]) => new Option(label, id)));
+      part.value = role;
+      part.onchange = async () => {
+        part.blur();
+        window.panel.use(await window.platform.api('PATCH', '/api/settings', { band: { roles: { [c.name]: part.value } } }));
+      };
+      row.append(part);
+    }
+    const pick = document.createElement('select');
+    pick.setAttribute('aria-label', `${c.name} sound`);
+    const auto = role === 'off' ? '' : role ? ROOMS[sound.room].sounds[role] : ROOMS[sound.room].colors[c.name] || 'glow';
+    pick.append(groupOf(`Goes with ${sound.room}`, [new Option(auto ? SOUND_NAMES[auto] : 'Silent', '')]),
+      ...Object.entries(FAMILIES).map(([label, { sounds }]) => groupOf(label, sounds.map((id) => new Option(SOUND_NAMES[id], id)))));
+    pick.value = sound.colors[c.name] || '';
+    pick.disabled = role === 'off' || sound.output === 'midi';
+    pick.classList.toggle('chosen', !!pick.value);
+    pick.title = pick.value ? 'Your choice. The first in the list goes with the sound above.' : `Goes with ${sound.room}`;
+    pick.onchange = () => {
+      if (pick.value) sound.colors[c.name] = pick.value;
+      else delete sound.colors[c.name];
+      saveSound();
+      pick.blur();
+      renderSounds();
+      ask('POST', '/api/panic').catch(() => {}); // play what's held again, in the new sound
+      window.scenes?.draw();
+    };
+    row.append(pick);
+    const only = el('<button class="solo" type="button"></button>');
+    only.append(icon('solo'));
+    only.disabled = !c.enabled;
+    only.setAttribute('aria-pressed', alone);
+    only.setAttribute('aria-label', `Solo ${c.name.replace(/_/g, ' ')}`);
+    only.title = alone ? 'Hear every color again' : `Hear only ${c.name.replace(/_/g, ' ')} (hold Shift to add it to others)`;
+    only.onclick = (e) => {
+      const rest = e.shiftKey ? solo.filter((n) => n !== c.name) : [];
+      setSolo(alone ? rest : [...rest, c.name]);
+      renderSounds();
+      if (sound.output === 'midi') ask('POST', '/api/panic').catch(() => {}); // ends what's hushed, and starts the rest again
+    };
+    row.append(only);
+    return row;
+  }));
+  if (at) box.querySelector(`[data-color="${at.closest('[data-color]').dataset.color}"] button${at.matches('.solo') ? '.solo' : ''}`)?.focus({ focusVisible: at.matches(':focus-visible') });
+  const offs = settings.colors.filter((c) => !c.enabled && plain(c));
+  $('colors-off').replaceChildren(...(offs.length ? ['Also off:', ...offs.map((c) => square(c, 'Turn on'))] : []));
+}
+
+// ---- MIDI ports ----
+// Notes go to the port each color is set to, matched like the desktop app:
+// the exact name first, then any port whose name contains it.
+
+let midi = null;
+const missing = new Set();
+function midiPort(name) {
+  const ports = [...midi.outputs.values()];
+  const low = name.toLowerCase();
+  return ports.find((p) => p.name === name) || ports.find((p) => p.name.toLowerCase().includes(low));
+}
+
+function sendMidi({ port, status, a, b }) {
+  const out = midi && midiPort(port);
+  if (!out) {
+    if (midi && !missing.has(port)) { missing.add(port); midiNote(); }
+    return;
+  }
+  if ((status & 0xf0) === 0x90 && (sound.muted || (solo.length && !solo.includes(colorOf(port))))) return;
+  if (status === 0xb0 && a === 20 && port === settings.beat.port) return; // glitches are the built-in sound's
+  if ((status & 0xf0) === 0x90 && b) { // the beat's level is in its notes already
+    b = Math.min(127, Math.round(b * (port === settings.beat.port ? 1 : sound.levels[colorOf(port)] ?? 1)));
+    if (!b) return;
+  }
+  out.send((status & 0xf0) === 0xd0 ? [status, a] : [status, a, b]);
+}
+
+function midiNote(text) {
+  $('midi-note').textContent = text ?? (sound.output !== 'midi' || !midi ? ''
+    : missing.size ? `No MIDI port for: ${[...missing].join(', ')}.`
+      : `${midi.outputs.size} MIDI port${midi.outputs.size === 1 ? '' : 's'} found. Each color plays on the port with its name.`);
+}
+
+async function setOutput(output) {
+  await ask('POST', '/api/panic').catch(() => {}); // end notes where they started
+  synth?.silence();
+  sound.output = output;
+  midiNote();
+  if (output === 'midi' && !midi) {
+    try {
+      if (!navigator.requestMIDIAccess) throw new Error("This browser can't send MIDI. Chrome and Edge can.");
+      midi = await navigator.requestMIDIAccess();
+      midi.onstatechange = () => { missing.clear(); midiNote(); };
+      midiNote();
+    } catch (err) {
+      sound.output = 'builtin';
+      midiNote(err.name === 'NotAllowedError' || err.name === 'SecurityError'
+        ? 'MIDI is blocked. Allow it for this page in your browser, then try again.' : err.message);
+    }
+  }
+  $('output').value = sound.output;
+  if (settings) renderSounds();
+  saveSound();
+  await ask('POST', '/api/panic').catch(() => {}); // it has to hear what the wires are doing
+}
+$('output').onchange = (e) => setOutput(e.target.value);
+if (sound.output === 'midi') { sound.output = 'builtin'; setOutput('midi'); }
+
+// ---- settings file ----
+
+$('load-settings').onclick = () => $('settings-file').click();
+$('settings-file').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const was = JSON.stringify(settings);
+    await window.platform.api('PUT', '/api/settings', JSON.parse(await file.text()));
+    store.set(BEFORE_FILE, was);
+    location.reload(); // the panel reads the new settings from the start
+  } catch (err) {
+    $('file-note').textContent = err instanceof SyntaxError ? "That isn't a Synesthesia settings file." : err.message;
+  }
+};
+// After a settings file is loaded, there's a way back.
+function offerBack() {
+  const was = store.get(BEFORE_FILE);
+  const notice = $('notice');
+  if (!was || !notice.hidden) return;
+  const button = (text, onclick) => Object.assign(document.createElement('button'), { type: 'button', className: 'chip-btn', textContent: text, onclick });
+  const done = () => { try { localStorage.removeItem(BEFORE_FILE); } catch { /* nothing kept */ } notice.hidden = true; };
+  notice.replaceChildren('Your settings file is loaded. ', button('Go back', async () => {
+    await window.platform.api('PUT', '/api/settings', JSON.parse(was));
+    done();
+    location.reload();
+  }), ' ', button('Keep it', done));
+  notice.hidden = false;
+}
+$('save-settings').onclick = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' }));
+  link.download = 'chromesthesia.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+
+renderMute();
+showPlay();
+ask('GET', '/api/settings').then(async (s) => {
+  settings ||= s;
+  showPhoto(board.canvas);
+  while (!window.scenes || !window.sheet || !window.wires || !window.panel) await new Promise((r) => { setTimeout(r, 20); });
+  window.panel.use(settings);
+  await window.scenes.begin();
+  await window.scenes.open();
+  offerBack();
+}).catch(() => {}); // a crash has said so already
+$('more-settings').after(el('<p id="legal" class="muted">© 2024–2026 <a href="https://zachisntdead.com/">Zach Gastley</a> · <a href="https://github.com/zgastley/synesthesia">Source</a> · <a href="licenses.txt">Licenses</a></p>'));
+
+// Light or dark: the player's pick, or whichever the computer is set to.
+{
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const show = () => {
+    const pick = store.get('theme');
+    const is = pick === 'light' || pick === 'dark' ? pick : dark.matches ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = is;
+    const b = $('theme');
+    b.replaceChildren(icon(is === 'dark' ? 'moon' : 'sun'));
+    b.title = b.ariaLabel = is === 'dark' ? 'Switch to light' : 'Switch to dark';
+    b.onclick = () => { store.set('theme', is === 'dark' ? 'light' : 'dark'); show(); };
+  };
+  dark.addEventListener('change', show);
+  show();
+}
+DEV: window.platform.debug = { get synth() { return synth; }, handlers, small, sound, deck, board, restartSound, get paused() { return paused; } }; // for tests and the console
+})();

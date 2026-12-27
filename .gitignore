@@ -1,0 +1,12 @@
+.DS_Store
+.claude/
+
+# The desktop app, and what it saves
+/chromesthesia
+chromesthesia.json
+recordings/
+*.als
+ableton/
+
+# Builds
+/dist/

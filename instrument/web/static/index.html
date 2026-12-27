@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synesthesia</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Synesthesia</h1>
+  <div class="header-actions">
+    <span id="stats" class="muted">connecting…</span>
+    <button id="record" class="btn desktop">● Record</button>
+    <button id="panic" class="btn danger">All notes off</button>
+  </div>
+</header>
+
+<main>
+  <details class="card" data-section="play" open>
+    <summary><h2>Play</h2><span class="now"></span></summary>
+    <label>Arrangement
+      <select data-path="arrangement">
+        <option value="classic">Classic: every color follows these settings</option>
+        <option value="band">Band: each color has a role (see the Band card)</option>
+      </select>
+    </label>
+    <label class="when" data-when-arrangement="classic">Mode
+      <select id="mode" data-path="play.mode">
+        <option value="pulse">Pulse: a note on appear, again on movement</option>
+        <option value="hold">Hold: sustain while in view, follow pitch</option>
+        <option value="track">Track: Hold + motion bends and slides</option>
+      </select>
+    </label>
+    <label class="when" data-when-arrangement="classic">Notes come from
+      <select data-path="play.note_mode">
+        <option value="area">Color + size (big = low octave)</option>
+        <option value="single">Color only</option>
+        <option value="spatial">Position (left→right pitch, height = loudness)</option>
+      </select>
+    </label>
+    <label class="when" data-when-not-spatial="true" data-when-arrangement="classic">Notes per color <output></output>
+      <input type="range" min="1" max="8" step="1" data-path="play.notes_per_color" data-unit=" notes" data-unit-one=" note">
+      <small>Above 1, where an object sits left→right picks one of its color's notes (left = lowest), so moving one object plays a melody.</small>
+    </label>
+
+    <div class="when" data-when-arrangement="classic">
+    <label>Timing
+      <select data-path="play.timing">
+        <option value="free">Free: play the moment it's triggered</option>
+        <option value="grid">Grid: wait for the next step of the tempo</option>
+      </select>
+    </label>
+    <label class="when" data-when-timing="grid">Grid
+      <select data-path="play.grid_div" data-number>
+        <option value="1">1/4 notes</option>
+        <option value="2">1/8 notes</option>
+        <option value="4">1/16 notes</option>
+        <option value="8">1/32 notes</option>
+      </select>
+      <small>Notes start on these steps; each object plays at most once per step.</small>
+    </label>
+
+    <div class="when" data-when-mode="pulse" data-when-timing="free">
+      <label>Gap <output></output>
+        <input type="range" min="0" max="2000" step="10" data-path="play.gap_ms" data-unit=" ms">
+        <small>Minimum time between notes from the same object.</small>
+      </label>
+    </div>
+    <div class="when" data-when-mode="pulse">
+      <label>Movement to retrigger <output></output>
+        <input type="range" min="0" max="0.3" step="0.005" data-path="play.move_threshold" data-pct>
+        <small>How far (share of frame width) an object moves before it plays again. 0 = only on pitch change.</small>
+      </label>
+      <label class="when" data-when-timing="free">Repeat while still <output></output>
+        <input type="range" min="0" max="4000" step="50" data-path="play.repeat_ms" data-unit=" ms" data-zero="off">
+        <small>Re-play objects that aren't moving. Each object keeps its own offset clock.</small>
+      </label>
+      <label class="when" data-when-timing="grid">Repeat while still
+        <select data-path="play.repeat_beats" data-number>
+          <option value="0">Off</option>
+          <option value="0.25">Every 1/16</option>
+          <option value="0.5">Every 1/8</option>
+          <option value="1">Every 1/4</option>
+          <option value="2">Every 1/2</option>
+          <option value="4">Every bar</option>
+        </select>
+        <small>Each object repeats on its own step within the period, so objects interlock.</small>
+      </label>
+      <label>Note length <output></output>
+        <input type="range" min="20" max="2000" step="10" data-path="play.note_length_ms" data-unit=" ms">
+      </label>
+    </div>
+
+    <div class="when" data-when-mode="track">
+      <label class="check"><input type="checkbox" data-path="play.mpe"> MPE: one MIDI channel per object (synth must be in MPE mode)</label>
+      <label>Bend range <output></output>
+        <input type="range" min="0" max="12" step="1" data-path="play.bend_semis" data-unit=" semitones" data-zero="off">
+        <small>How far sideways drift bends pitch.</small>
+      </label>
+    </div>
+    </div>
+    <details class="more" data-section="play-more">
+      <summary>Fine-tuning</summary>
+    <label>Response <output></output>
+      <input type="range" min="1" max="30" step="1" data-path="detection.response_frames" data-unit=" frames">
+      <small>Frames an object must be seen before it plays. 1 = instant, higher ignores flicker.</small>
+    </label>
+    <label>Voices per color <output></output>
+      <input type="range" min="0" max="16" step="1" data-path="play.max_voices_per_color" data-zero="no limit">
+      <small>How many objects of the same color can sound at once (the biggest ones), so background specks can't swamp the synth.</small>
+    </label>
+    <label>Release <output></output>
+      <input type="range" min="1" max="30" step="1" data-path="detection.release_frames" data-unit=" frames">
+      <small>Frames an object can vanish before it counts as gone.</small>
+    </label>
+    </details>
+  </details>
+
+  <details id="wires" class="card" data-section="wires" open>
+    <summary><h2>Wires</h2><span class="now"></span></summary>
+    <div class="wires-bar">
+      <div class="tabs" role="group" aria-label="View">
+        <button type="button" class="btn" data-view="patch">Patch</button>
+        <button type="button" class="btn" data-view="builder">List</button>
+        <button type="button" class="btn" data-view="code">&lt;/&gt; Code</button>
+      </div>
+      <button id="wires-undo" type="button" class="btn" hidden>Undo</button>
+    </div>
+    <p id="wires-absent" hidden><span></span><button id="wires-use-seen" type="button" class="btn">Use colors in this picture</button></p>
+    <div id="wires-builder">
+      <p id="wires-about" class="muted">A wire connects something in the picture to something you hear: raise the red object, and the blue one gets brighter. Click a wire to change it. Under each one is what it’s doing right now.</p>
+      <details class="more" data-section="wires-guide">
+        <summary>What wires can watch and change</summary>
+        <div id="wires-guide"></div>
+      </details>
+      <div id="wires-patch"></div>
+      <p id="wires-empty" class="muted">No wires yet. Add one, or try an example below.</p>
+      <ul id="wires-list"></ul>
+      <ul id="wires-broken" class="wires-errors"></ul>
+      <button id="wires-add" type="button" class="btn">Add a wire</button>
+    </div>
+    <div id="wires-coder" hidden>
+      <div class="code">
+        <textarea id="wires-code" spellcheck="false" autocomplete="off" autocapitalize="off" rows="9" aria-label="Wires as code" placeholder="red.height -> blue.brightness"></textarea>
+        <div id="wires-values" aria-hidden="true"></div>
+      </div>
+      <ul id="wires-errors" class="wires-errors" role="status"></ul>
+      <div id="wires-snippets" aria-label="Add a line"></div>
+      <button id="wires-copy" type="button" class="btn">Copy code</button>
+      <details class="more" data-section="wires-help">
+        <summary>What you can write</summary>
+        <pre>red.height -&gt; blue.brightness
+red.speed -&gt; all.loudness 0.3..1
+distance(red, blue) -&gt; echo 1..0
+green.appears -&gt; chord.next
+playhead.speed -&gt; all.brightness
+wave(8) -&gt; tempo 80..120
+# anything after # is a note to yourself</pre>
+        <small><b>Inputs:</b> across, height, size, speed, roundness, distance(a, b). Use <b>any</b> for the biggest object of any color.</small>
+        <small><b>With a line crossing the picture:</b> playhead.across, playhead.speed, and a color's thickness: how tall it is where the line is.</small>
+        <small><b>By itself:</b> wave(8) rises and falls once every 8 beats.</small>
+        <small><b>Together:</b> wave(3) + red.height mixes inputs, up to 4, each with an equal say.</small>
+        <small><b>Moments:</b> appears, leaves, touch(a, b). They jump to the end of the range and fade back.</small>
+        <small><b>Outputs:</b> a color's pitch, loudness, brightness or bend (<b>all</b> for every color), or echo, tempo, chord.next. Loudness, brightness, bend, echo and tempo glide to a new level; pitch and the rest of the beat’s snap to it. The beat has beat.busy, beat.loudness, beat.swing, beat.glitch and beat.fill. Glitches are only in the browser version. A level changes the chord, or plays a fill, each time it passes halfway.</small>
+        <small><b>Range:</b> 0.3..1 is where the output starts and ends. 1..0 runs it backwards. Bend goes from -1 to 1. Tempo can also be in BPM: 80..120.</small>
+      </details>
+    </div>
+    <div class="wires-start">
+      <h3>Examples</h3>
+      <small>Click one to try it. It replaces the wires above, and Undo brings them back.</small>
+      <div id="wires-examples"></div>
+    </div>
+  </details>
+
+  <details class="card" data-section="beat" id="beat-card">
+    <summary><h2>Beat</h2><span class="now"></span></summary>
+    <label>Beat
+      <select id="beat" data-path="beat.style">
+        <option value="off">Off</option>
+        <option value="boombap">Boom bap</option>
+        <option value="house">House</option>
+        <option value="halftime">Half-time</option>
+        <option value="trap">Trap</option>
+        <option value="bossa">Bossa</option>
+        <option value="brushes">Brushes</option>
+        <option value="shaker">Just a shaker</option>
+        <option value="own">Your own…</option>
+      </select>
+    </label>
+    <label>Beats per bar
+      <input type="number" min="1" max="32" step="1" inputmode="numeric" data-path="compose.beats_per_bar">
+    </label>
+    <label>Busy <output></output>
+      <input type="range" min="0" max="1" step="0.05" data-path="beat.busy" data-pct>
+    </label>
+    <label>Swing <output></output>
+      <input type="range" min="0" max="1" step="0.05" data-path="beat.swing" data-pct>
+    </label>
+    <label>Beat level <output></output>
+      <input type="range" min="0" max="1" step="0.05" data-path="beat.level" data-pct>
+    </label>
+    <div id="beat-own" class="when" data-when-beat="own">
+      <label>Kick <input type="text" data-path="beat.kick" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="160"></label>
+      <label>Snare <input type="text" data-path="beat.snare" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="160"></label>
+      <label>Hat <input type="text" data-path="beat.hat" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="160"></label>
+      <small>Four letters to a beat: x is a hit, o softer, g a ghost, r two quick ones, and a dot is a rest. Each line starts again with every bar, and can be any length.</small>
+    </div>
+    <label class="desktop">MIDI port
+      <input type="text" data-path="beat.port">
+      <small>Kick is note 36, snare 38, rim 37, hat 42, open hat 46 and shaker 70.</small>
+    </label>
+  </details>
+
+  <details class="card when" data-when-arrangement="band" data-section="band" open>
+    <summary><h2>Band</h2><span class="now"></span></summary>
+    <small>Each color plays a part. Background colors can be Off.</small>
+    <div id="band-roles" class="roles"></div>
+    <details class="more" data-section="parts">
+    <summary>Part settings</summary>
+    <label>Part
+      <select id="part-select"></select>
+    </label>
+    <div id="part-help" class="muted part-help"></div>
+    <div id="part-editor"></div>
+    <h3>All parts</h3>
+    <label>Movement to retrigger <output></output>
+      <input type="range" min="0" max="0.3" step="0.005" data-path="play.move_threshold" data-pct>
+      <small>How far an object moves before a pulsed part plays again.</small>
+    </label>
+    <label>Gap <output></output>
+      <input type="range" min="0" max="2000" step="10" data-path="play.gap_ms" data-unit=" ms">
+      <small>Minimum time between notes from one object (free timing).</small>
+    </label>
+    </details>
+  </details>
+
+  <details id="ableton" class="card desktop" data-section="ableton">
+    <summary><h2>Ableton</h2><span class="now"></span></summary>
+    <div id="live-status" class="muted"></div>
+    <div id="live-setup" class="setup" hidden>
+      <p>To connect, once:</p>
+      <ol>
+        <li>Copy <code>live-remote-script/Chromesthesia</code> to <code>~/Music/Ableton/User Library/Remote Scripts/</code></li>
+        <li>Restart Live.</li>
+        <li>Preferences → Link, Tempo &amp; MIDI → Control Surface: <b>Chromesthesia</b> (Input and Output: None).</li>
+      </ol>
+    </div>
+    <div id="live-colors" class="live-colors"></div>
+    <div id="sound-picker" class="picker" hidden>
+      <div class="picker-head">
+        <b id="picker-title"></b>
+        <button id="picker-close" class="btn" type="button">Close</button>
+      </div>
+      <div id="picker-message" class="muted"></div>
+      <div id="picker-suggested"></div>
+      <h3>Browse Live</h3>
+      <div id="picker-crumbs" class="crumbs"></div>
+      <div id="picker-browse" class="picker-items"></div>
+      <small>Loading an instrument replaces the track's instrument. Cmd-Z in Live undoes it.</small>
+    </div>
+  </details>
+
+  <details class="card" data-section="tempo">
+    <summary><h2>Tempo</h2><span class="now"></span></summary>
+    <div class="beat">
+      <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <span id="tempo-readout" class="muted"></span>
+    </div>
+    <label class="desktop">Tempo source
+      <select data-path="tempo.mode">
+        <option value="lead">Lead: this sets the tempo (Ableton follows via MIDI clock)</option>
+        <option value="follow">Follow: lock to Ableton's MIDI clock</option>
+      </select>
+    </label>
+    <div class="when" data-when-tempo="lead">
+      <label>BPM <output></output>
+        <input type="range" min="40" max="240" step="1" data-path="tempo.bpm">
+      </label>
+      <button id="tap" class="btn" type="button">Tap tempo</button>
+      <label class="check desktop"><input type="checkbox" data-path="tempo.send_clock"> Send MIDI clock + Start/Stop</label>
+      <label class="desktop">Clock to
+        <select id="clock-port" data-path="tempo.clock_port"></select>
+        <small>In Ableton: Preferences → Link/Tempo/MIDI → enable Sync on this port's input, then turn on EXT.</small>
+      </label>
+      <label class="check"><input type="checkbox" data-path="tempo.dynamic"> Dynamic: motion drives the tempo</label>
+      <div class="when" data-when-dynamic="true">
+        <label>Slowest <output></output>
+          <input type="range" min="40" max="200" step="1" data-path="tempo.min_bpm">
+        </label>
+        <label>Fastest <output></output>
+          <input type="range" min="60" max="240" step="1" data-path="tempo.max_bpm">
+        </label>
+        <label>Sensitivity <output></output>
+          <input type="range" min="0" max="1" step="0.05" data-path="tempo.sensitivity" data-pct>
+          <small>Higher reaches the fastest tempo with less motion.</small>
+        </label>
+      </div>
+    </div>
+    <div class="when" data-when-tempo="follow">
+      <label>Ableton sends clock on
+        <select id="sync-port" data-path="tempo.sync_port"></select>
+        <small>In Ableton: enable Sync on this port's output. Notes on the grid wait for Ableton to play.</small>
+      </label>
+    </div>
+  </details>
+
+  <details class="card" data-section="harmony">
+    <summary><h2>Harmony</h2><span class="now"></span></summary>
+    <label>Root
+      <select id="root" data-path="harmony.root" data-number></select>
+    </label>
+    <label>Scale
+      <select id="scale" data-path="harmony.scale"></select>
+      <small class="when" data-when-compose="true">The chord progression below is choosing most of the notes. Turn it off to hear the scale.</small>
+    </label>
+
+    <h3>Compose</h3>
+    <label class="check"><input type="checkbox" data-path="compose.enabled"> Play a chord progression</label>
+    <div class="when" data-when-compose="true">
+      <div id="compose-now" class="compose-now"></div>
+      <label>Preset
+        <select id="compose-preset">
+          <option value="">Choose a preset…</option>
+          <option value="I V vi IV">Pop: I V vi IV</option>
+          <option value="I vi IV V">Doo-wop: I vi IV V</option>
+          <option value="ii7 V7 Imaj7:2">Jazz: ii–V–I</option>
+          <option value="I7:4 IV7:2 I7:2 V7 IV7 I7 V7">12-bar blues</option>
+          <option value="vi V IV III">Andalusian: vi V IV III</option>
+          <option value="I V vi iii IV I IV V">Canon: I V vi iii IV I IV V</option>
+          <option value="Imaj7 IVmaj7">Dreamy: Imaj7 IVmaj7</option>
+          <option value="i bVI bVII i">Minor: i bVI bVII i</option>
+        </select>
+      </label>
+      <label>Progression
+        <input type="text" id="progression" data-path="compose.progression" spellcheck="false" autocomplete="off">
+        <div id="resolved" class="resolved"></div>
+        <small>Chords (C Am F G7) or numerals in the key (I vi IV V7). Add :2 to hold a chord for two bars.</small>
+      </label>
+      <label>Bars per chord <output></output>
+        <input type="range" min="1" max="8" step="1" data-path="compose.bars_per_chord" data-unit=" bars" data-unit-one=" bar">
+      </label>
+      <small>Each color plays a tone of the current chord (root, 3rd, 5th, 7th, then up an octave). Chords change on bar lines of the tempo clock, which in Follow mode are Ableton's bars.</small>
+    </div>
+  </details>
+
+  <details class="card" data-section="detection">
+    <summary><h2>Detection</h2><span class="now"></span></summary>
+    <!-- Log sliders: the value is 10^position, so one slider spans tiny to huge. -->
+    <label>Smallest object <output></output>
+      <input type="range" min="-5" max="-1.3" step="0.01" data-path="detection.min_area" data-pct data-log>
+    </label>
+    <label>Largest object <output></output>
+      <input type="range" min="-2" max="0" step="0.01" data-path="detection.max_area" data-pct data-log>
+      <small>Share of the frame. Loudness (and octave, in Color + size mode) spread evenly between these two sizes.</small>
+    </label>
+    <label>Detail
+      <select data-path="detection.process_width" data-number>
+        <option value="640">Fast: objects from ~15px</option>
+        <option value="960">Balanced: objects from ~10px</option>
+        <option value="0">Full: objects from ~7px (slower)</option>
+      </select>
+      <small>Detection resolution. Use Full for very small objects; Smallest object must be low enough too.</small>
+    </label>
+    <div class="desktop">
+      <label>Camera
+        <select id="camera-select" data-path="camera.index" data-number></select>
+      </label>
+      <button id="find-cameras" class="btn" type="button">Find cameras</button>
+      <div id="camera-thumbs" class="thumbs"></div>
+      <small id="camera-names"></small>
+    </div>
+    <h3>Colors</h3>
+    <div id="colors" class="chips"></div>
+  </details>
+
+  <details class="card wide" data-section="live">
+    <summary><h2>Live</h2><span class="now"></span></summary>
+    <div class="live">
+      <div>
+        <h3>Objects</h3>
+        <ul id="objects" class="list"></ul>
+      </div>
+      <div>
+        <h3>Recent notes</h3>
+        <ul id="notes" class="list"></ul>
+      </div>
+    </div>
+  </details>
+</main>
+<script src="platform.js"></script>
+<script src="app.js"></script>
+<script src="patch.js"></script>
+<script src="wires.js"></script>
+</body>
+</html>
