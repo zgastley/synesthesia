@@ -144,6 +144,35 @@ class Board {
     this.changed();
   }
 
+  // random makes up a drawing that plays well: a hill or two to stand on, a
+  // run of one shape for a tune, and a few others round it. Everything sits on
+  // one of the 16 steps across, clear of the rest so each is its own note.
+  static random(colors) {
+    const upTo = (n) => Math.floor(Math.random() * n);
+    const shuffled = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    const [step, paints, shapes] = [Board.WIDTH / 16, shuffled(colors).slice(0, 4 + upTo(3)), []];
+    const color = (i) => paints[i % paints.length];
+    const fits = (s) => s.x - s.w >= 8 && s.x + s.w <= Board.WIDTH - 8 && s.y - s.h >= 20 && s.y + s.h <= Board.HEIGHT
+      && shapes.every((o) => Math.abs(o.x - s.x) >= o.w + s.w + 6 || Math.abs(o.y - s.y) >= o.h + s.h + 6);
+    const put = (make) => { for (let i = 0; i < 40; i++) { const s = Board.sized(make()); if (fits(s)) { shapes.push(s); return; } } };
+    const hills = upTo(3);
+    for (let i = 0; i < hills; i++) {
+      put(() => { const h = 60 + upTo(60); return { kind: 'hill', color: color(i), x: step * (2 + upTo(13)), y: Board.HEIGHT - h, w: 130 + upTo(150), h }; });
+    }
+    const [tune, size, apart, first] = [shuffled(['circle', 'square', 'triangle', 'star'])[0], 44 + upTo(22), 2 + upTo(2), 1 + upTo(3)];
+    let y = 180 + upTo(240);
+    for (let x = first; x < 16; x += apart) {
+      put(() => { y = Math.max(90, Math.min(480, y + upTo(260) - 130)); return { kind: tune, color: color(hills), x: step * x, y, w: size, h: size }; });
+    }
+    for (let i = 0, more = 4 + upTo(5); i < more; i++) {
+      put(() => {
+        const [kind, w] = [shuffled(['circle', 'square', 'triangle', 'star'])[0], 42 + upTo(60)];
+        return { kind, color: color(hills + 1 + i), x: step * (1 + upTo(15)), y: 80 + upTo(480), w: kind === 'square' ? w * (1 + upTo(2)) : w, h: w };
+      });
+    }
+    return shapes;
+  }
+
   // sizeOf is how big a new shape is, from its middle.
   static sizeOf(kind) { return kind === 'hill' ? [170, 90] : [66, 66]; }
 

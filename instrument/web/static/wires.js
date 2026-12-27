@@ -504,6 +504,48 @@ $('wires-add').onclick = () => {
   use(next);
 };
 
+// randomWires makes up 3 to 5 wires that all do something here. They read
+// colors in the picture, change a different thing each, and never fade a sound
+// out or leave the tempo somewhere silly.
+function randomWires() {
+  const one = (options) => options[Math.floor(Math.random() * options.length)];
+  const [photo, line, colors] = [onPhoto(), hasLine(), examples().slice(0, inView().length || 4)];
+  const color = () => one(colors);
+  const levels = [
+    () => `wave(${one([2, 4, 8, 16])})`, () => `wave(${one([4, 8, 16, 32])})`, () => `${color()}.height`, () => 'any.height',
+    () => 'any.roundness', () => `${color()}.size`, () => `wave(${one([3, 6, 12])}) + ${color()}.height`,
+    ...(line ? [() => 'playhead.across', () => 'playhead.speed', () => 'any.thickness'] : []),
+    ...(photo ? [] : [() => 'any.speed', () => `${color()}.across`, () => `${color()}.speed`]),
+    ...(!photo && colors.length > 1 ? [() => { const a = color(); return `distance(${a}, ${one(colors.filter((c) => c !== a))})`; }] : []),
+  ];
+  const moments = !photo || line ? [() => `${color()}.appears`, () => `${color()}.leaves`] : [];
+  const any = [...levels, ...moments, ...moments];
+  const both = (lo, hi) => one([`${lo}..${hi}`, `${lo}..${hi}`, `${hi}..${lo}`]); // backwards now and then
+  const ideas = [
+    () => `${one(levels)()} -> all.brightness ${both(one([0.2, 0.3, 0.4]), one([0.8, 0.9, 1]))}`,
+    () => `${one(any)()} -> ${color()}.brightness ${both(one([0.1, 0.3]), one([0.8, 1]))}`,
+    () => `${one(levels)()} -> all.loudness ${both(one([0.4, 0.5]), 1)}`,
+    () => `${one(any)()} -> ${color()}.loudness ${both(0.4, 1)}`,
+    () => `${one(any)()} -> echo ${both(0, one([0.4, 0.6, 0.7]))}`,
+    () => `${one(levels)()} -> ${color()}.pitch ${both(one([0, 0.2]), one([0.8, 1]))}`,
+    () => `${one(any)()} -> ${color()}.bend 0..${one([-1, -0.5, 0.5, 1])}`,
+    () => `${one(levels)()} -> tempo ${one(['70..100', '80..120', '90..130'])}`,
+    ...(moments.length ? [() => `${one(moments)()} -> chord.next`, () => `${one(moments)()} -> chord.next`] : []),
+    ...(settings.beat.style === 'off' ? [] : [
+      () => `${one(levels)()} -> beat.busy ${both(0.2, 1)}`, () => `${one(any)()} -> beat.glitch ${both(0, one([0.3, 0.6]))}`,
+      () => `${one(levels)()} -> beat.swing ${both(0, 0.6)}`, ...(moments.length ? [() => `${one(moments)()} -> beat.fill`] : []),
+    ]),
+  ];
+  const wires = new Map(); // by what they change
+  for (let i = 0, want = 3 + Math.floor(Math.random() * 3); i < 60 && wires.size < want; i++) {
+    const text = one(ideas)();
+    const out = text.split(' -> ')[1].split(' ')[0];
+    if (!wires.has(out)) wires.set(out, text);
+  }
+  return `# Made up at random\n${[...wires.values()].join('\n')}`;
+}
+$('wires-random').onclick = () => { editing = 0; replaceAll(randomWires()); };
+
 // ---- the patch bay ----
 
 const outText = (w) => (needsTarget(w.out) ? `${token(w.target)}.${w.out}` : w.out);

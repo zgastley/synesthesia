@@ -202,16 +202,16 @@ label.idle { opacity: .6; }
   .browser header { grid-column: 1 / -1; }
   .browser main { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   /* Small screens get a smaller picture, so every color stays in view. */
-  #screen { --fit: min(100%, max(430px, (100vh - 478px) * 1.7778)); --wide: calc(var(--fit) * min(1, var(--ar, 1.7778) * .5625)); }
+  #screen { --fit: min(100%, max(430px, (100vh - 498px) * 1.7778)); --wide: calc(var(--fit) * min(1, var(--ar, 1.7778) * .5625)); }
   #view { width: var(--fit); }
   /* Canvas, camera and photo keep everything below at the same height. */
   #scrub[hidden] { display: block !important; visibility: hidden; }
-  #tools { display: grid; grid-template-columns: auto auto minmax(0, 1fr); height: 74px; }
-  #tools .row:nth-of-type(3) { grid-column: 1 / 3; grid-row: 2; }
-  #tools-hint { grid-column: 3; grid-row: 1 / 3; line-height: 1.25; }
+  #tools { display: grid; grid-template-columns: auto auto minmax(0, 1fr); min-height: 94px; }
+  #tools .row:nth-of-type(3), #tools-hint { grid-column: 1 / -1; }
+  #tools-hint { grid-row: 3; line-height: 1.25; }
   #tools[hidden] { display: none; }
   #tools:not([hidden]) + #seen { display: none; } /* the colors below light up too */
-  #seen { box-sizing: border-box; height: 74px; margin-top: 6px; padding: 6px 12px; align-items: center; align-content: center; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  #seen { box-sizing: border-box; height: 94px; margin-top: 6px; padding: 6px 12px; align-items: center; align-content: center; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   #colors-card { margin-top: 8px; }
   #stage { position: sticky; top: 42px; padding: 12px 0 8px 14px; max-height: calc(100vh - 42px); overflow-y: auto; }
 }
@@ -325,15 +325,10 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
 /* Wires are drawn in the colors they carry, which need the dark in any theme. */
 #wires-patch { color-scheme: dark; color: var(--text); background: #0c0c10; border-radius: 10px; padding: 12px; }
 @media (max-width: 999px) { #home-link { display: none; } }
-/* Narrower wide screens: the tools need another line, and the header must not. */
+/* The header stays on one line. */
 @media (min-width: 1000px) {
   .browser header { flex-wrap: nowrap; }
   .browser header .header-actions { flex: none; flex-wrap: nowrap; }
   .browser header h1 { flex: none; }
   .browser header #private { flex: 1 1 0; min-width: 0; line-height: 1.25; }
-}
-@media (min-width: 1000px) and (max-width: 1359px) {
-  #tools { height: auto; }
-  #tools .row:nth-of-type(3), #tools-hint { grid-column: 1 / -1; }
-  #tools-hint { grid-row: 3; }
 }

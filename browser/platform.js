@@ -320,6 +320,7 @@ const stage = el(`
         <button id="undo-board" class="btn" type="button">Undo</button>
         <button id="clear-board" class="btn" type="button">Clear</button>
         <button id="reset-board" class="btn" type="button">Start over</button>
+        <button id="random-board" class="btn" type="button" title="Draw something new. Undo brings yours back">Random</button>
         <button id="lock-board" class="btn" type="button" data-knob="lock" title="Dragging anywhere scratches, and shapes stay put">Lock shapes</button>
       </div>
       <p id="tools-hint" class="muted">Drag a shape to move it. Drag the empty space to scratch.</p>
@@ -725,6 +726,12 @@ $('lock-board').onclick = () => { if (!sound.lock) { board.picked = -1; redraw()
 $('undo-board').onclick = () => board.undo();
 $('clear-board').onclick = () => board.replace([]);
 $('reset-board').onclick = () => board.replace(Board.START);
+$('random-board').onclick = () => {
+  const paints = Object.keys(Board.PAINTS);
+  const on = paints.filter((name) => settings?.colors.some((c) => c.name === name && c.enabled));
+  board.replace(Board.random(on.length > 1 ? on : paints.filter((name) => name !== 'White')));
+  if (on.length < 2) for (const name of new Set(board.shapes.map((s) => s.color))) hearable(name);
+};
 $('draw').onclick = () => {
   if (onBoard()) return;
   const wasPaused = paused;

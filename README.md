@@ -1,82 +1,292 @@
+<div align="center">
+
 # Synesthesia
 
-**Play it: [synesthesia.zachisntdead.com](https://synesthesia.zachisntdead.com)**
+🟥 🟧 🟨 🟩 🟦 🟪
 
-Color into music, in your browser. Draw shapes, use a photo or point a camera at
-something colorful, and play what it sees.
+**A browser instrument that plays colors.**
 
-Everything runs on your own device. Pictures and sound are never sent anywhere.
+[**Play it in your browser →**](https://synesthesia.zachisntdead.com)
 
-```sh
-make browser-serve    # build, then open http://localhost:8091 (needs Go and Python 3)
+<img src="docs/playing.gif" width="720" alt="A line sweeps across colored shapes, and each one lights up as it plays">
+
+</div>
+
+I started this in 2024 by pointing a webcam at colors and asking it which notes they were.
+In October 2025 it was in a show, Ars Machina at South River Art Studios, where people built
+pictures out of felt and it played them through Ableton. This version runs in a web page and
+has its own sounds, so you don't need Ableton unless you want it.
+
+Give it a drawing, a photo or your camera and it plays the colors it finds. Your camera and
+photos stay on your device.
+
+**Jump to:** [Playing](#playing) · [Wires](#wires) · [Saving and sharing](#saving-and-sharing) · [Into Ableton or another DAW](#into-ableton-or-another-daw) · [Running it yourself](#running-it-yourself) · [Desktop app](#the-desktop-app) · [When it goes wrong](#when-it-goes-wrong)
+
+## Playing
+
+Open the page and press play. A line crosses the canvas and plays whatever it touches.
+
+- Higher up is a higher note.
+- Each color has its own instrument.
+- The outline matters too. A star is harsher than a circle, and a triangle on a pluck
+  sound plucks three times.
+
+Drag things around, or press **Random** under the canvas for a new drawing. **Undo** brings
+yours back.
+
+Safari, Firefox and phones haven't been properly tested yet. If something's off, try Chrome.
+
+### Canvas, camera or photo
+
+**Canvas** is where you start. Drag a shape up from the bar, pull its corner to resize it, or
+pick a color to repaint it. **Copy** adds another one a few beats along. **Lock shapes** keeps
+them still, so dragging anywhere pulls the line back and forth like a record.
+
+**Camera** plays whatever you hold up. Bright, solid colors in decent light work best. It will
+also play your orange wall. To stop that, click the orange square under the picture.
+
+**Photo** plays a picture from your computer, and you can scratch that too.
+
+**Line** turns the line on or off. Without it the whole picture plays at once, which is how the
+camera starts.
+
+### Changing the music
+
+**Start from** has four scenes: Drift, Band, Pulse and Scratch. Each one changes the sound,
+tempo, chords and how shapes play. Your drum beat, mixer and any wires you made stay as they are.
+
+Tempo, key and chords are under **Music**, along with how long shapes play and whether notes
+wait for the beat. The drum beat is at the bottom of the same box. It starts switched off, so
+pick a style, or choose **Your own…** and type a pattern.
+
+**Sound**, under the picture, has eight sets of instruments and lets you change what each color
+plays. Its **Mixer** tab is where you go when the drums eat everything. Color detection, writing
+your own chords and MIDI are in **More settings**.
+
+### Keys
+
+| Key | Does |
+|---|---|
+| Space | Play and pause |
+| F | Freeze the line where it is |
+| M | Mute |
+| R | Record a video |
+| 1 to 9 | Pick a scene |
+| Arrows, Delete, Cmd/Ctrl+Z | Nudge, remove and undo on the canvas |
+
+## Wires
+
+<div align="center">
+<img src="docs/wires.png" width="560" alt="The patch bay, with cables from things in the picture to things you hear">
+</div>
+
+Wires connect what's in the picture to what you hear. Raise something red and the blue
+sound gets brighter, if that's what you want red to do.
+
+Drag from a dot on the left to a dot on the right. **Random** makes some up for you, and
+**Undo** brings yours back.
+
+Each wire is also a line of text, under **</> Code**:
+
+```
+red.height -> blue.brightness
+playhead.speed -> all.brightness 0.5..1
+wave(8) -> tempo 80..120
+distance(red, blue) -> echo 1..0
+green.appears -> chord.next
 ```
 
-## The website
+The numbers at the end are the range. `1..0` runs it backwards.
 
-- It starts in Track mode: everything in view sounds, position sets pitch, and movement bends and brightens the note
-- **Wires** decide what movement does, as cables you drag in a patch bay, a list, or code to share: `red.height -> blue.brightness`, `distance(red, blue) -> echo 1..0`, `green.appears -> chord.next`, `any.thickness -> all.loudness` (`instrument/wires`). Any input can drive any output. In a DAW, wired loudness is CC 11, brightness CC 74, echo CC 12 and bend is pitch bend, all on channel 1 of the color's port
-- **The canvas** it opens with is yours to change: add shapes, drag, resize and recolor them while the line plays them. Higher shapes play higher notes, and copies land on the beat. Saving a scene keeps the drawing
-- Tap a color under the picture to turn it off or back on
-- **Use a photo** instead of the camera: a playhead crosses it in time and plays what it reaches. Drag the picture or slider to scratch it like a record. Wires can read the line (`playhead.speed -> all.brightness`) or run by themselves (`wave(8) -> tempo 80..120`). Inputs mix with `+`: `wave(3) + red.height -> red.pitch`
-- **Everything that shapes the music is on one screen**: sound, tempo, key, chords, how shapes play, timing, and what each color plays. Picking a scene lights up the controls it moved and says what it set
-- **Eight sounds** (Dusk, Tape, Night, Timber, Frost, Sunday, Vinyl, Rain), each with its own instruments for every color and band part, plus Echo, Space and Wear. All made live in `browser/synth.js`, no samples
-- **Scenes** set everything at once: four ready-made ones, plus your own. **Share** copies a link that carries the sound and wires (never the photo)
-- **Code** shows everything as text: wires, music, sound, colors, canvas, band and camera settings. Edit a line and it plays; move a shape and its line changes. Copy it, save it as a file, or paste someone else's (`browser/sheet.js`)
-- If the sound stops, the page says why under the picture, and restarts it if it has died
-- Sound card: pick each color's sound, or send the notes to MIDI ports (Ableton) from Chrome or Edge. MIDI clock and Follow are desktop only
-- Load and save the desktop app's `chromesthesia.json`
-- The page is the desktop panel (`instrument/web/static`) plus `browser/` (camera, sounds, worker); `cmd/browser` is the Go side, compiled to WebAssembly
-- `make browser` puts the static site in `dist/browser`. Camera access needs https anywhere but localhost
-- **To put it online**, `make site` makes a smaller, minified copy in `dist/site` (`make site-serve` to try it). It has a `_headers` file with the security headers, which Netlify and Cloudflare Pages read; on other hosts, set the same ones yourself
-- Every push to `main` tests the site and puts it on GitHub Pages (`.github/workflows/pages.yml`). Pages doesn't read `_headers`: the page's own rules still apply, but only a proxy such as Cloudflare can add the headers
+| Wires can read | |
+|---|---|
+| `height` `across` `size` `speed` `roundness` | A color, or `any` for the biggest thing in view |
+| `thickness` | How tall a shape is where the line crosses it |
+| `distance(red, blue)` | How far apart two colors are |
+| `appears` `leaves` `touch(red, blue)` | Something happening. It jumps, then fades |
+| `playhead.across` `playhead.speed` | The line, and how fast you're scratching |
+| `wave(8)` | Nothing in the picture. It goes up and down every 8 beats |
+
+| Wires can change | |
+|---|---|
+| `pitch` `loudness` `brightness` `bend` | A color, or `all` of them |
+| `echo` `tempo` `chord.next` | Everything |
+| `beat.busy` `beat.loudness` `beat.swing` `beat.glitch` `beat.fill` | The drums, if they're on |
+
+Join inputs with `+` to mix them, like `wave(3) + red.height -> red.pitch`.
+
+The Code view has everything else in it as well: the drawing, the chords, the mixer. Edit a
+line and you hear the change.
+
+## Saving and sharing
+
+- **+ Save this** keeps a scene in your browser. Clear your browser data and it's gone.
+- **Share** copies a link with your sound, wires and drawing in it. Photos are left out.
+- **Record** makes a video of the picture with its sound.
+- **</> Code → Save as a file** downloads everything except photos as text. **Open a file**, next to it,
+  loads it again.
+
+## Into Ableton or another DAW
+
+The page can send MIDI, so you can play your own instruments with it. You need **Chrome or
+Edge**. Each color goes out on its own MIDI port, and the ports have to exist first.
+
+### 1. Make the ports
+
+Make one for each color you want, with these names:
+
+`red` `orange` `yellow` `green` `cyan` `blue` `indigo` `violet` `Beat`
+
+**Mac:** open **Audio MIDI Setup**, choose **Window → Show MIDI Studio** and double-click
+**IAC Driver**. Tick **Device is online**, then add the ports with **+**.
+
+**Windows:** install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), type
+each name and press **+**.
+
+You don't need all nine. A color with no port stays quiet, and the page tells you which
+ones it couldn't find.
+
+### 2. Point the page at them
+
+Open **More settings** at the bottom of the page. In the **Sound** box in there (not the one
+under the picture), set **Play through** to **MIDI ports**, and allow MIDI when your browser
+asks. The built-in sounds turn off while this is on.
+
+### 3. Set up the tracks
+
+In Ableton Live:
+
+1. In **Settings → Link, Tempo & MIDI** (**Preferences** in older versions), turn on **Track** for each port's input.
+2. Make a MIDI track for each color. Set **MIDI From** to that color's port and **Monitor** to **In**.
+3. Put an instrument on it.
+4. Press play on the page.
+
+In another DAW it's the same idea: one track per port, listening all the time.
+
+### 4. Decide about MPE
+
+When **Shapes play** is set to **Held notes that bend**, which is how the page starts, each
+object gets its own MIDI channel so two red things can bend separately. This is called MPE. If
+your instrument supports it, turn on **MPE** for the ports in Live too.
+
+If it doesn't, or notes sound wrong, untick **More settings → Play → MPE**. The checkbox only
+shows up with that setting. Everything else sends notes on channel 1.
+
+### What gets sent
+
+| From | MIDI |
+|---|---|
+| Shapes | Notes, on the color's port |
+| Movement, with **Held notes that bend** | Pitch bend, plus CC 74 and pressure with MPE, or CC 1 without |
+| A wire to `loudness` | CC 11 |
+| A wire to `brightness` | CC 74 |
+| A wire to `echo` | CC 12, on every color's port |
+| A wire to `bend` | Pitch bend |
+| The beat | Notes on `Beat`: kick 36, snare 38, rim 37, hat 42, open hat 46, shaker 70 |
+
+Wires always send on channel 1. To put one on a knob in Live, turn on **Remote** for that
+port and use MIDI Map (Cmd/Ctrl+M).
+
+Some things to know before a show:
+
+- **Keep the page visible.** Browsers slow down hidden tabs to about one update a second,
+  and your timing goes with them. Give it its own window beside your DAW.
+- It doesn't send MIDI clock. Set the same tempo in both. The [desktop app](#the-desktop-app) does send clock.
+- **Record** has no sound while you're using MIDI ports. Record the audio in your DAW.
+- The mixer's color sliders, Mute and Solo still work. The overall volume, Echo, Space, Wear and
+  the drum glitches don't, since those belong to the built-in sound.
+
+## Running it yourself
+
+You need [Go](https://go.dev/dl/) 1.27 or newer, Python 3 and `make`. On Windows, use WSL,
+because the Makefile needs `cp`, `sed` and other Unix tools.
+
+```sh
+git clone https://github.com/zgastley/synesthesia.git
+cd synesthesia
+make browser-serve
+```
+
+Then open <http://localhost:8091>. Use `localhost` and not your computer's IP address, or
+the browser won't let it have the camera or MIDI.
+
+| Command | Does |
+|---|---|
+| `make browser` | Builds a readable copy into `dist/browser` |
+| `make site` | Builds the small version that goes online, into `dist/site`. Needs `perl`, and downloads two build tools the first time |
+| `make site-serve` | Builds that and serves it at <http://localhost:8092> |
+| `make test-site` | Runs the tests that don't need OpenCV |
+| `make test` | Runs all the Go tests. Needs OpenCV |
+
+To put up your own copy, change the addresses in `browser/head.html`, then upload `dist/site`
+to anything that serves files over HTTPS. There's no server part. `_headers` has the security
+headers for hosts that read it, like Netlify and Cloudflare Pages.
+
+GitHub Pages ignores `_headers`, but everything else works there. Set Pages to deploy from
+GitHub Actions, and `.github/workflows/pages.yml` tests, builds and publishes every push to `main`.
+
+### Where things are
+
+| Folder | What's in it |
+|---|---|
+| `browser/` | Canvas, camera, scenes, recording, and every sound (`synth.js`, no samples) |
+| `instrument/` | The Go part. Finds colors, follows them and decides what to play |
+| `instrument/web/static/` | The control panel and the patch bay |
+| `cmd/browser/` | The Go part compiled to WebAssembly for the page |
+| `cmd/chromesthesia/` | The desktop app |
+| `reports/` | Test results and sound design notes |
 
 ## The desktop app
 
-Still called Chromesthesia, its older name. The same instrument for playing a DAW: it watches the camera with OpenCV and sends each
-color to its own MIDI port.
+This is the older sibling, still called Chromesthesia. It has no sounds of its own. It
+watches the camera with OpenCV and plays your DAW, and it can send MIDI clock or follow
+Ableton's.
 
-It needs Go, OpenCV 4 (not 5) and a DAW. On a Mac: `brew install opencv@4 pkg-config`,
-and `make` finds it. Elsewhere, see the [GoCV setup guide](https://github.com/hybridgroup/gocv#how-to-install).
-In the DAW, turn on **Track** for each color's port, and **Remote** for the effects port.
-`live-remote-script` is an optional bridge to Ableton Live 11.
-
-```
-camera → vision → track → perform → voice → MIDI
-```
-
-- `instrument/vision`: finds colored blobs (HSV / LAB / hybrid)
-- `instrument/pixels`: the same blob finding in plain Go, without OpenCV, for the browser version; a test in `vision` checks the two agree
-- `instrument/track`: gives each object a stable ID and motion, with flicker hysteresis
-- `instrument/perform`: all musical decisions. Play modes **Pulse** (notes on appear and movement), **Hold** (sustain, follow pitch) and **Track** (Hold + bend/slide, optional MPE)
-- `instrument/voice`: the only code that sends notes; owns note lifecycle, MPE channels and grid-scheduled starts
-- `instrument/clock`: the tempo clock. **Lead** (sets the BPM, sends MIDI clock + Start/Stop; optional dynamic tempo from motion) or **Follow** (locks to Ableton's MIDI clock). **Grid** timing snaps note starts and Repeat to its steps
-- **Arrangement**: **Classic** (every color follows the shared Play settings) or **Band** (each color plays a role: Bass, Pad, Lead, Arp, Drum, Color tensions, or Off, each with its own register, timing, note length and more)
-- **Compose**: a chord progression (`C Am F G7` or numerals like `I vi IV V`, `:2` for two bars) that changes on bar lines; each color plays a chord tone
-- `instrument/settings`: one typed settings struct, saved to `chromesthesia.json` (colors imported from `color-config.json` on first run)
-- `instrument/web`: control UI at http://localhost:8090
+On a Mac:
 
 ```sh
-make run                                    # play live (q or Esc in the preview quits)
-make run ARGS="-replay recordings/x.jsonl"  # replay a recorded session, no camera
-make run ARGS=-mute                         # everything but MIDI output
-make test                                   # includes "feel" tests over synthetic sessions
+brew install opencv@4 pkg-config
+make run
 ```
 
-Use **● Record** in the UI to capture what the camera sees to `recordings/`. Recordings
-replay through the exact same code, so they work as regression tests and for tuning settings
-without the camera.
+It has to be OpenCV 4, because GoCV doesn't support 5 yet. On other systems, start with the
+[GoCV setup guide](https://github.com/hybridgroup/gocv#how-to-install).
 
-How it was designed and tested is in [reports](reports/README.md).
+It needs the same MIDI ports as the website, so [make those first](#1-make-the-ports), then turn
+on **Track** for each one in your DAW. The controls are at <http://localhost:8090>. To quit,
+press Q or Esc in the camera window.
+
+For Ableton Live 11 there's also a script that picks instruments from inside the app. The
+**Ableton** section of the controls has the steps.
+
+```sh
+make run ARGS=-mute                         # no MIDI out
+make run ARGS="-replay recordings/x.jsonl"  # play back a recorded session, no camera
+```
+
+## When it goes wrong
+
+| Problem | Try |
+|---|---|
+| No sound | Look at the bottom of the picture, where the page says why it's quiet. Then check Mute and your system volume. If you're using MIDI ports, the sound comes from your DAW |
+| The camera won't start | Allow it in the browser's site settings, and close other apps using it |
+| Everything is playing at once | Switch off colors you don't need. Then raise **More settings → Detection → Smallest object** |
+| A color isn't found | More light. Then check it isn't switched off |
+| "No MIDI port for: red" | The port is missing or named something else. Names have to contain the color |
+| MIDI is blocked | Allow MIDI for the page in the browser's site settings, then choose **MIDI ports** again |
+| MIDI notes come in late or in clumps | The tab is hidden or covered. Give it its own window |
+| Notes bend all over the place | Untick **MPE**, or use an instrument that supports it |
+
+If it's still broken, [open an issue](https://github.com/zgastley/synesthesia/issues) and say
+which browser you're using.
 
 ## License
 
-Copyright (C) 2024-2026 [Zach Gastley](https://zachisntdead.com)
+Copyright (C) 2024-2026 [Zach Gastley](https://zachisntdead.com). The code is under the
+[AGPL, version 3](LICENSE). You can use, change and share it. If you hand out a changed version, or
+put one online for people to use, you have to share its source under the same license.
 
-The code is free software under the [GNU Affero General Public License, version 3](LICENSE).
-Use it, change it and share it, but if you pass on a changed version, or let people use
-one over a network, you have to offer them its source under the same license.
+The name Synesthesia, "Zach Isn't Dead" and the artwork (`browser/look/favicon-*.png`)
+aren't included, so call yours something else.
 
-The license is for the code. The name Synesthesia, "Zach Isn't Dead" and its artwork
-(`browser/look/favicon-*.png`) aren't part of it, so please give your version its own.
-
-What it's built on is in [licenses](licenses/README.md).
+The other people's work in here is listed in [licenses](licenses/README.md).
