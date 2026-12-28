@@ -56,7 +56,8 @@ camera starts.
 tempo, chords and how shapes play. Your drum beat, mixer and any wires you made stay as they are.
 
 Tempo, key and chords are under **Music**, along with how long shapes play and whether notes
-wait for the beat. The drum beat is at the bottom of the same box. It starts switched off, so
+wait for the beat. Turn on **Follow movement** beside the tempo and the music speeds up as things
+move, which works best on camera. The drum beat is at the bottom of the same box. It starts switched off, so
 pick a style, or choose **Your own…** and type a pattern.
 
 **Sound**, under the picture, has 14 sets of instruments. Open the list, or step through them with the

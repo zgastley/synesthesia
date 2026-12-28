@@ -99,7 +99,7 @@ const handlers = {
     for (const o of m.objects) o.shape = shapes.get(o.id);
     synth?.outlines(m.objects);
     window.wires?.glow(m.wires || []);
-    window.desk?.live(m.live || {});
+    window.desk?.live({ ...m.live, bpm: m.bpm });
     if (!!m.camera === !!photo) return; // from before a switch between camera and photo
     if (running) draw(paused && !photo ? m.objects.map((o) => ({ ...o, sounding: false })) : m.objects);
   },
@@ -469,6 +469,15 @@ document.getElementById('ableton').before(card);
   desk.querySelector('#tempo-knob').append(take(byPath('tempo.bpm'), 'Tempo '), document.getElementById('tap'));
   desk.querySelector('#tap').textContent = 'Tap';
   desk.querySelector('#tempo-knob').append(el('<button id="keep-tempo" class="btn" type="button" title="Scenes leave the tempo alone">Keep</button>'));
+  // Movement can set the tempo. Its range opens right under the switch.
+  const byMovement = document.querySelector('[data-when-dynamic]');
+  byPath('tempo.dynamic').lastChild.textContent = ' Follow movement';
+  take(byPath('tempo.sensitivity'), 'Sensitivity ').title = 'Higher reaches the fastest tempo with less movement';
+  byMovement.prepend(el('<p id="tempo-why" class="muted"></p>'));
+  desk.querySelector('#tempo-knob').after(byMovement);
+  byMovement.id = 'tempo-range';
+  desk.querySelector('#tempo-knob').append(byPath('tempo.dynamic'));
+  document.querySelector('[data-section="tempo"]').classList.add('desktop'); // nothing left in it here
   for (const [path, name] of [['harmony.root', 'Key note'], ['harmony.scale', 'Scale']]) {
     const label = take(byPath(path), '');
     label.querySelector('select').setAttribute('aria-label', name);

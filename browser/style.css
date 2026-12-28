@@ -136,6 +136,11 @@
 .knob .two { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 5px; }
 #tempo-knob { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px; align-items: end; }
 #tempo-knob .btn { margin: 0; padding: 2px 6px; font-size: 12px; }
+#tempo-knob .check { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 2px 0 0; color: var(--text); font-size: 13px; }
+#tempo-knob .check input { margin: 0; }
+#tempo-range { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; }
+#tempo-range p { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+#tempo-range label { margin: 0; color: var(--muted); font-size: 12px; }
 #keep-tempo[aria-pressed=true], #keep-wires[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .aside { float: right; display: inline-flex; gap: 6px; }
 #beat-row { margin-bottom: 0; padding-top: 9px; border-top: 1px solid var(--line); align-items: end; }

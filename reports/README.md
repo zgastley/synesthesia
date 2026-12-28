@@ -87,3 +87,4 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `phone-wires.mjs` wires things up with a finger, on a phone-sized screen: give it a size, such as `360x700`
 - `phone-canvas.mjs` draws, scrolls, shares and records with a finger
 - `packs.mjs` plays every sound in the app, with and without a band
+- `tempo-movement.mjs` shakes a shape and checks that the tempo follows

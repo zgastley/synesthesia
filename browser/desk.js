@@ -198,12 +198,17 @@ function draw() {
   $('beat-snap').hidden = !!beatOff || s.arrangement === 'band' || s.play.timing === 'grid';
   // Something else can be setting the tempo.
   const byWireTempo = /^[^#\n]*->\s*tempo\b/m.test(s.wires || '');
-  const moved = s.tempo.dynamic ? 'Movement is setting the tempo. See More settings → Tempo.' : byWireTempo && 'A wire is setting the tempo.';
+  const moved = byWireTempo ? 'A wire is setting the tempo.' : s.tempo.dynamic && 'Movement is setting the tempo.';
   const bpm = document.querySelector('#tempo-knob [data-path="tempo.bpm"]');
   if (bpm) {
     bpm.disabled = !!moved;
     bpm.closest('.knob').title = moved || '';
-    bpm.closest('label').classList.toggle('idle', !!moved);
+    bpm.closest('label').classList.toggle('idle', byWireTempo);
+    $('tap').disabled = !!moved;
+    $('tempo-why').textContent = byWireTempo ? 'A wire is setting the tempo, so movement waits.'
+      : platform.photo() && !platform.drawing() ? 'Nothing moves in a photo, so it plays at the slowest.'
+      : platform.photo() ? 'Things here only move when you drag them. Until then it plays at the slowest.'
+      : 'Still is the slowest. The more you move, the faster it goes.';
   }
   // Chords bring their own notes, so the scale only steers a band's melody.
   const byChords = s.compose.enabled && s.arrangement !== 'band';
@@ -227,7 +232,7 @@ let moving = {}; // from the engine; see Live in engine.go
 let movedAt = 0;
 const share = (v) => `${Math.round(v * 100)}%`;
 const FOLLOW = [
-  { find: '#tempo-knob [data-path="tempo.bpm"]', set: (s) => s.tempo.bpm, now: (l) => l.tempo, text: (v) => `${Math.round(v)}`, short: true },
+  { find: '#tempo-knob [data-path="tempo.bpm"]', set: (s) => s.tempo.bpm, now: (l) => l.tempo ?? (platform.state().settings.tempo.dynamic ? l.bpm : undefined), text: (v) => `${Math.round(v)}`, short: true },
   { find: '#echo', set: (s, sound) => sound.echo, now: (l, set) => l.echo && set + (2 - set) * l.echo, text: share }, // a wire adds echo to what's there
   { find: '#beat-row [data-path="beat.busy"]', set: (s) => s.beat.busy, now: (l) => l.busy, text: share },
   { find: '#beat-row [data-path="beat.swing"]', set: (s) => s.beat.swing, now: (l) => l.swing, text: share },
@@ -285,7 +290,7 @@ const sorted = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)); //
 // Each control, how it reads in words, and everything it covers.
 const KNOBS = [
   ['sound', 'Sound', (c) => c.room],
-  ['tempo', 'Tempo', (c) => `${c.settings.tempo.bpm}`],
+  ['tempo', 'Tempo', (c) => { const t = c.settings.tempo; return t.dynamic ? `follows movement, ${t.min_bpm} to ${t.max_bpm}` : `${t.bpm}`; }, (c) => { const t = c.settings.tempo; return t.dynamic ? [t.min_bpm, t.max_bpm, t.sensitivity] : t.bpm; }],
   ['key', 'Key', (c) => `${note(c.settings.harmony.root)} ${c.settings.harmony.scale}`, (c) => c.settings.harmony],
   ['chords', 'Chords', (c) => chordsName(c.settings.compose), (c) => ({ ...c.settings.compose, bars_per_chord: 0, beats_per_bar: 0 })],
   ['bars', 'Next chord', (c) => (c.settings.compose.enabled ? `every ${c.settings.compose.bars_per_chord === 1 ? 'bar' : `${c.settings.compose.bars_per_chord} bars`}` : null)],
