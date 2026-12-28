@@ -633,7 +633,10 @@ document.querySelectorAll('#wires [data-view]').forEach((b) => {
 // ---- ready-made wires ----
 
 const place = () => ({ photo: onPhoto(), line: hasLine() });
-const readyLines = (r) => r.wires(...examples().slice(0, 2), place()).map((l) => `${l}  # ${r.name}`);
+function readyLines(r) {
+  const [a = 'any', b = a] = examples(); // there may be just one color
+  return r.wires(a, b, place()).map((l) => `${l}  # ${r.name}`);
+}
 const isOf = (r, line) => { const at = line.indexOf('#'); return at > 0 && line.slice(0, at).trim() && line.slice(at + 1).trim() === r.name; };
 const linesOf = (r) => code.split('\n').filter((l) => isOf(r, l));
 const written = new Map(); // name → its lines as they were added, to tell whether they've been edited

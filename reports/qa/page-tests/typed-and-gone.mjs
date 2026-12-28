@@ -42,5 +42,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  ok('a name with a two-part letter is refused',(await ev(`L.rename(1,'İstanbul')`)).length>5);
  // eight layers of nine colors
  for(let i=0;i<6;i++)await ev('L.add()');await sleep(800);await ev('L.openSong(true)');await sleep(700);const cs=await ev(`L.song().colors.length`);await put('layer_8_yellow.height -> layer_8.brightness');await sleep(500);ok('eight layers, the last one’s colors can be wired',/layer_8_yellow/.test(await sw()),cs+' '+await sw());
+ // one color, or none
+ await ev('L.openSong(false)');for(const n of [1,0]){await ev(`platform.api('PATCH','/api/settings',{wires:'',colors:platform.state().settings.colors.map((c,i)=>({...c,enabled:i<${n}}))}).then(r=>panel.use(r))`);await sleep(600);await ev(`[...document.querySelectorAll('#wires-examples button')].find(b=>b.textContent==='Tide').click()`);await sleep(400);await ev(`document.getElementById('wires-clear').click()`);await sleep(300);}ok('the examples work with one color, or none',!errs.length,errs[0]);
  ok('no errors',!errs.length,errs[0]);
 }catch(e){bad++;console.log('CRASH',e)}finally{console.log('bad',bad);ch.kill()}process.exit(bad?1:0);

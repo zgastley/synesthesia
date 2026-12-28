@@ -481,6 +481,7 @@ body.folded #stage { display: block; position: fixed; top: 0; left: -200vw; widt
   .layer-name { min-height: 38px; }
   .layer [data-key=remove] { margin-left: 6px; }
   .layer:not(.master, .open) .layer-edit { display: none; } /* open it to rename it */
+  .layer.open .layer-name canvas { display: none; } /* it's right below, and the name needs the room */
   body.folded #layers-above { grid-column: 1 / -1; }
   .layer-name span { display: none; }
 }

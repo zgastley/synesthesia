@@ -25,6 +25,7 @@ came of it. Leave out photos, camera recordings and anyone's saved settings.
 
 ## QA
 
+- [QA: layers](qa/2026-12-28-layers.md)
 - [QA: before going online](qa/2026-12-27-before-going-online.md)
 - [QA: camera, photos and detection](qa/2026-12-27-camera-photos-detection.md)
 - [QA: the code view](qa/2026-12-27-code-view.md)
