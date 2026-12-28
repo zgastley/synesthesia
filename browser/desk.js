@@ -312,7 +312,7 @@ const KNOBS = [
   ['levels', 'Mixer', () => '', (c) => c.levels || {}],
   ['wires', 'Wires', () => '', (c) => c.settings.wires],
   ['length', 'Note length', (c) => (c.settings.arrangement !== 'band' && c.settings.play.mode === 'pulse' ? `${c.settings.play.note_length_ms} ms` : null), (c) => c.settings.play.note_length_ms],
-  ['more', 'Fine-tuning', () => '', (c) => [sorted({ ...c.settings.play, mode: 0, timing: 0, grid_div: 0, repeat_beats: 0, repeat_ms: 0, repeat_sync: 0, height_pitch: 0, note_mode: 0, note_length_ms: 0 }), { ...c.settings.tempo, bpm: 0 }]],
+  ['more', 'Fine-tuning', () => '', (c) => [sorted({ ...c.settings.play, mode: 0, timing: 0, grid_div: 0, repeat_beats: 0, repeat_ms: 0, repeat_sync: 0, height_pitch: 0, note_mode: 0, note_length_ms: 0 }), { ...c.settings.tempo, bpm: 0, dynamic: 0, min_bpm: 0, max_bpm: 0, sensitivity: 0 }]],
 ];
 // diff lists the controls that differ between two captures (see scenes.js).
 // byHand leaves out what only started to matter, like Repeat once notes are short.

@@ -18,6 +18,7 @@ try{
  ok('More settings no longer has a Tempo box',await ev(`getComputedStyle(document.querySelector('[data-section="tempo"]')).display==='none'`));
  await ev(`${C}.click()`);await sleep(600);ok('its range opens',await seen('#tempo-range')&&await ev('platform.state().settings.tempo.dynamic'),await ev(`document.getElementById('tempo-range').innerText.replace(/\\s+/g,' ')`));
  ok('it is called Follow movement',await ev(`${C}.closest('label').innerText.trim()`)==='Follow movement',await ev(`${C}.closest('label').innerText.trim()`));
+ const diff=await ev(`document.getElementById('scene-tools').parentElement.innerText`);ok('what you changed lists it once',/tempo follows movement/.test(diff)&&!/fine-tuning/.test(diff));
  const min=await ev('platform.state().settings.tempo.min_bpm');
  await sleep(3500);const rest=await slider();ok('still is the slowest',Math.abs(rest-min)<2,`${rest}, slowest ${min}`);
  const c=await ev(`(()=>{const o=document.getElementById('overlay');o.scrollIntoView({block:'center'});const r=o.getBoundingClientRect();return [r.x,r.y,r.width/1280]})()`);await sleep(200);
