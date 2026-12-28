@@ -27,12 +27,13 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  const said=()=>ev(`document.getElementById('problem').textContent`),on=()=>ev(`!!document.getElementById('video').srcObject&&!platform.photo()`);
  const good=(t,...ks)=>ks.every(k=>t[k]>.02);let l;
  await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Drum machine').click()`);await sleep(1500);
- if(process.env.PART!=='2'){
+ if(process.env.DARK){}else if(process.env.PART!=='2'){
  l=await loud();ok('one layer plays',good(l,'out'),JSON.stringify(l));
  await slow(4500);await click('#start',300);l=await loud();ok('it plays on while the camera is on its way',good(l,'out')&&!await on(),JSON.stringify(l));ok('and says it’s waiting',/Waiting for the camera/.test(await said()),await said());
  await sleep(3500);ok('then the camera takes over',await on()&&await said()==='');l=await loud();ok('and plays',good(l,'out'),JSON.stringify(l));
  await click('#start',900);await click('#play',900);await slow(-1);await click('#start',2500);l=await loud();ok('a camera that never comes stops nothing',good(l,'out')&&/Waiting/.test(await said()),JSON.stringify(l));
  await click('#start',500);ok('pressed again it gives up',await said()===''&&await ev(`document.getElementById('start').getAttribute('aria-pressed')==='false'`));
+ await slow(100);await click('#start',2500);await ev(`document.getElementById('video').srcObject.getVideoTracks()[0].onended()`);await sleep(1200);l=await loud();ok('a camera that stops leaves the drawing playing, and says so',good(l,'out')&&!await on()&&/stopped/.test(await said()),JSON.stringify(l)+await said());
  await ev(`navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('','NotAllowedError')}`);await click('#start',600);l=await loud();ok('blocked, it says so and plays on',good(l,'out')&&/blocked/.test(await said()),JSON.stringify(l));
  await ev(`platform.debug.synth.ctx.suspend()`);await sleep(1500);l=await loud();ok('paused audio wakes by itself',good(l,'out'),JSON.stringify(l));
  }else{
@@ -43,5 +44,6 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  await ev(`platform.applyScene(Object.assign(structuredClone({settings:{wires:'red.height -> blue.brightness'},room:'Dusk'}),{}))`);await sleep(900);ok('a scene is for the layer, not Master',await ev('L.song().wires')===w);
  ok('a name needs a letter',(await ev(`L.rename(1,'8')`)).length>5);
  }
+ if(process.env.DARK){await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Stained glass').click()`);await sleep(1200);await ev(`platform.api('PATCH','/api/settings',{beat:{...platform.state().settings.beat,style:'off'}}).then(r=>panel.use(r))`);await click('#start',9000);ok('nothing in view says so, even with hiss',/no color|nothing|in view/.test(await ev(`document.getElementById('quiet').textContent`)),await ev(`document.getElementById('quiet').textContent+platform.debug.synth.hiss.gain.value`));}
  ok('no errors',!errs.length,errs[0]);
 }catch(e){bad++;console.log('CRASH',e)}finally{console.log('bad',bad);ch.kill()}process.exit(bad?1:0);

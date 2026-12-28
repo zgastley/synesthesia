@@ -678,7 +678,10 @@ async function useCamera(stream) {
     const mine = onCamera();
     stopCamera();
     const why = 'The camera stopped. Check it, then try again.';
-    if (mine) { silence(); closeCamera(); fail(why); } else { $('problem').textContent = why; window.layers?.draw(); }
+    if (mine) { silence(); showPhoto(board.canvas); } // the music goes on, with the drawing
+    $('problem').textContent = why;
+    showTools();
+    window.layers?.draw();
   };
   // A camera facing the player should act like a mirror; one facing away shouldn't.
   mirrored = track.getSettings().facingMode !== 'environment';
@@ -1332,8 +1335,11 @@ $('random-board').onclick = () => {
   board.replace(Board.random(on.length > 1 ? on : paints.filter((name) => name !== 'White')));
   if (on.length < 2) for (const name of new Set(board.shapes.map((s) => s.color))) hearable(name);
 };
-$('draw').onclick = () => {
-  $('problem').textContent = '';
+$('draw').onclick = (e) => {
+  if (e) { // the player, not a mode opening its drawing
+    $('problem').textContent = '';
+    if (isOpening()) { cameraTurn++; showTools(); }
+  }
   if (onBoard()) return;
   const wasPaused = paused;
   if (onCamera()) silence();
@@ -2163,7 +2169,9 @@ function whyQuiet(level) {
   if (Number.isNaN(level)) return ['the sound had broken, so it was restarted.', true];
   if (!settings.colors.some((c) => c.enabled)) return ['every color is turned off.', false];
   if (solo.length && ![...synth.voices.keys()].some((key) => synth.hears(key.split('/')[0]))) return [`you’re hearing only ${solo.map((n) => n.replace(/_/g, ' ')).join(' and ')}, which isn’t playing right now.`, false];
-  if (level > 0.0003) return null;
+  // Some rooms hiss, which isn't music. With notes or a beat, any sound at all will do.
+  const noise = synth.voices.size || settings.beat.style !== 'off' ? 0 : synth.hiss.gain.value * 0.6 + synth.crackle.gain.value * 0.06;
+  if (level > 0.0003 + noise) return null;
   if (sound.volume < 0.05) return ['the mixer’s volume is all the way down.', false];
   if (now - answeredAt > 1500) return ['pictures have stopped coming in.', false];
   if (synth.voices.size) {
