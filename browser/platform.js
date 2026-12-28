@@ -817,6 +817,9 @@ let layers = [front];
 let song = null; // with more than one: what plays the beat, and has Master's wires
 const everyone = () => (song ? [...layers, song] : layers);
 // shown is the settings the page's controls are for.
+// outOfSight: the front layer isn't on the page, only Master or closed rows, so
+// keys leave it alone.
+const outOfSight = () => song?.open || document.body.classList.contains('folded');
 const shown = () => (song?.open ? { ...settings, wires: song.wires, colors: song.colors } : settings);
 // Whatever changes which layer is open, or a whole layer, goes one at a time.
 let switching = Promise.resolve();
@@ -941,7 +944,7 @@ async function openSong(on) {
   const code = window.sheet.swap(on ? song.code : front.code);
   (on ? front : song).code = code;
   song.open = on;
-  if (on) showTogether();
+  if (on) { song.ar = $('screen').style.getPropertyValue('--ar'); $('screen').style.setProperty('--ar', 16 / 9); showTogether(); } else $('screen').style.setProperty('--ar', song.ar || 16 / 9);
   document.body.classList.toggle('master-open', on);
   window.wires.forget();
   window.panel.use(shown());
@@ -1002,6 +1005,55 @@ async function toFront(next) {
   playBehind();
 }
 
+// addLayer makes a layer, a copy of the open one, or puts back one that was removed.
+let removed = null; // the last one, for Undo
+async function addLayer(back) {
+  if (layers.length >= MOST_LAYERS) return;
+  await window.panel.flush();
+  wakeSynth();
+  if (back?.own !== undefined && settings.wires === back.now) await window.platform.api('PATCH', '/api/settings', { wires: back.own });
+  setAside();
+  const id = Math.max(...layers.map((l) => l.id)) + 1;
+  let n = id;
+  while (layers.some((l) => token(l.name) === `layer_${n}`)) n++;
+  const l = back ? Object.assign(back.l, { synth: null, fader: null, isNew: true, shapes: new Map(), asked: 0 }) : {
+    ...front, id, name: `Layer ${n}`, level: 1, muted: false, solo: false, synth: null, fader: null, isNew: front.from === 'camera',
+    ...structuredClone({ settings, sound: front.sound, drawing: board.shapes }), shapes: new Map(), past: [], pasts: new Map(), solo1: [],
+    from: front.from === 'camera' ? 'canvas' : front.from, scenes: { ...front.scenes, befores: [] },
+  };
+  if (back) {
+    const { tempo, harmony, compose, beat } = structuredClone(settings); // the song has gone on without it
+    Object.assign(l.settings, { tempo, harmony, compose, beat });
+    l.given = structuredClone(l.settings);
+    layers.splice(back.at, 0, l);
+  } else { layers.push(l); removed = null; }
+  worker.postMessage({ type: 'add', id: l.id });
+  if (!song) { // what's for the whole song goes to Master
+    const [own, whole] = splitWires(settings.wires);
+    song = { id: 0, level: 1, open: false, wires: toSong(front, whole), colors: [], boxes: {}, code: '', live: {}, settings: structuredClone(settings), sound: structuredClone(front.sound), shapes: new Map() };
+    toldColors = '';
+    if (whole) {
+      l.settings.wires = own;
+      await window.platform.api('PATCH', '/api/settings', { wires: own });
+      front.settings = settings;
+    }
+    await songColors();
+    await askSong('PATCH', '/api/settings', { wires: song.wires });
+    wakeLayer(song);
+    if (!back) { l.settings.wires = own; l.given = { wires: own }; }
+  }
+  if (back) {
+    Object.assign(song, { wires: back.wires, boxes: back.boxes, code: '' });
+    await songColors();
+    await askSong('PATCH', '/api/settings', { wires: song.wires });
+  }
+  wakeLayer(l);
+  mixLayers();
+  playLayers();
+  await toFront(l);
+  if (l.given !== undefined) { await window.platform.api('PATCH', '/api/settings', l.given); delete l.given; window.panel.use(shown()); }
+}
+
 const RESERVED = ['any', 'all', 'playhead', 'wave', 'every', 'beat', 'chord', 'echo', 'tempo', 'distance', 'touch', 'master'];
 window.platform.layers = {
   most: MOST_LAYERS,
@@ -1054,46 +1106,14 @@ window.platform.layers = {
     if (on ? deck.on : l.beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : headOf(l)) * w - 1, 0, 2, h); }
   },
   select: (id) => queue(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); }),
-  add: () => queue(async () => {
-    if (layers.length >= MOST_LAYERS) return;
-    await window.panel.flush();
-    wakeSynth();
-    setAside();
-    const id = Math.max(...layers.map((l) => l.id)) + 1;
-    let n = id;
-    while (layers.some((l) => token(l.name) === `layer_${n}`)) n++;
-    const l = {
-      ...front, id, name: `Layer ${n}`, level: 1, muted: false, solo: false, synth: null, fader: null, isNew: front.from === 'camera',
-      ...structuredClone({ settings, sound: front.sound, drawing: board.shapes }), shapes: new Map(), past: [], pasts: new Map(), solo1: [],
-      from: front.from === 'camera' ? 'canvas' : front.from, scenes: { ...front.scenes, befores: [] },
-    };
-    layers.push(l);
-    worker.postMessage({ type: 'add', id });
-    if (!song) { // what's for the whole song goes to Master
-      const [own, whole] = splitWires(settings.wires);
-      song = { id: 0, level: 1, open: false, wires: toSong(front, whole), colors: [], boxes: {}, code: '', live: {}, settings: structuredClone(settings), sound: structuredClone(front.sound), shapes: new Map() };
-      toldColors = '';
-      if (whole) {
-        l.settings.wires = own;
-        await window.platform.api('PATCH', '/api/settings', { wires: own });
-        front.settings = settings;
-      }
-      await songColors();
-      await askSong('PATCH', '/api/settings', { wires: song.wires });
-      wakeLayer(song);
-      l.settings.wires = own;
-      l.given = own;
-    }
-    wakeLayer(l);
-    mixLayers();
-    playLayers();
-    await toFront(l);
-    if (l.given !== undefined) { await window.platform.api('PATCH', '/api/settings', { wires: l.given }); delete l.given; window.panel.use(shown()); }
-  }),
+  add: () => queue(() => addLayer()),
+  removed: () => removed?.l.name || '',
+  restore: () => queue(async () => { const back = removed; removed = null; if (back) await addLayer(back); }),
   drop: (id) => queue(async () => {
     const i = layers.findIndex((l) => l.id === id);
     if (i < 0 || layers.length < 2) return;
     const l = layers[i];
+    removed = { l, at: i, wires: song.wires, boxes: song.boxes };
     if (l === front) await toFront(layers[i ? i - 1 : 1]);
     layers = layers.filter((x) => x !== l);
     const left = without(l, song.wires);
@@ -1109,15 +1129,19 @@ window.platform.layers = {
     if (layers.length === 1) { // it's all one again
       await openSong(false);
       const back = fromSong(front, song.wires);
+      removed.own = settings.wires;
       song.synth?.close();
       song.fader?.disconnect();
       song = null;
       if (back) await window.platform.api('PATCH', '/api/settings', { wires: [settings.wires, back].filter(Boolean).join('\n') });
+      removed.now = settings.wires; // if they're changed after this, Undo leaves them
       window.panel.use(shown());
     } else await songColors();
     if (photo && !cameraBehind()) stopCamera();
     mixLayers();
     window.layers?.draw();
+    const it = removed;
+    setTimeout(() => { if (removed === it) { removed = null; window.layers?.draw(); } }, 30000);
   }),
   set(id, what) { Object.assign(layers.find((l) => l.id === id), what); mixLayers(); window.layers?.draw(); },
   volume: (v) => { if (v !== undefined) { sound.volume = v; saveSound(); renderMute(); mix(); } return sound.volume; },
@@ -1313,7 +1337,7 @@ $('draw').onclick = () => {
   showPlay();
 };
 document.addEventListener('keydown', (e) => {
-  if (!onBoard() || document.activeElement.matches('textarea, input, select') || e.altKey) return;
+  if (!onBoard() || outOfSight() || document.activeElement.matches('textarea, input, select') || e.altKey) return;
   if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); board.undo(); return; }
   if (!board.current || e.metaKey || e.ctrlKey) return;
   const step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
@@ -1326,7 +1350,7 @@ document.addEventListener('keydown', (e) => {
 // 1 to 9 pick a scene, for switching without looking.
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
-  if (song?.open || document.body.classList.contains('folded')) return; // the modes aren't on the page
+  if (outOfSight()) return;
   if (document.activeElement.matches('textarea, input:not([type=range]), select')) return;
   document.querySelectorAll('#scenes [data-scene]')[e.key - 1]?.click();
 });
@@ -1431,7 +1455,7 @@ $('line').append(icon('line'), 'Line');
 $('line').onclick = () => pickLine(deck.on ? 0 : sound.lastLine || 16);
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.activeElement.matches('textarea, input:not([type=range]), select')) return;
-  if (e.key === 'f' || e.key === 'F') setFrozen(!deck.frozen);
+  if ((e.key === 'f' || e.key === 'F') && !outOfSight()) setFrozen(!deck.frozen);
   else if (e.key === 'm' || e.key === 'M') $('mute').click();
 });
 let byKeys = false; // getting about with Tab, not a mouse or finger

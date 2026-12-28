@@ -431,13 +431,17 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
 #layers-above[hidden], #layers-below[hidden] { display: none; }
 .layer { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .layer.open { border-color: var(--accent); }
+.layer.silent .layer-name { opacity: .55; }
+#layer-undo { justify-content: space-between; color: var(--muted); }
+/* Many layers scroll, so the picture stays on the page. */
+body:not(.folded) #layers-above, body:not(.folded) #layers-below { max-height: 34vh; overflow-y: auto; }
 .layer-rename { flex: 1; min-width: 80px; max-width: 220px; margin: 0; }
 #song-about { display: none; margin: 0 0 8px; }
 .master-open #song-about { display: block; }
 #together { display: none; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .master-open #together { display: block; }
 /* What's here is one layer's, so it's not Master's. */
-.master-open :is(#tools, #seen, #line, #stage-bar .tabs, #which-camera) { display: none !important; }
+.master-open :is(#tools, #seen, #line, #freeze, #scrub, #stage-bar .tabs, #which-camera) { display: none !important; }
 /* Each setting is in one place: the song's in Master, a layer's in the layer. */
 .layered:not(.master-open) :is(#tempo-knob, #key-knob, [data-knob=chords], [data-knob=bars], #beat-row) { display: none; }
 .master-open #knobs > .grid:first-of-type > .knob:not(#tempo-knob, #key-knob, [data-knob=chords], [data-knob=bars]), .master-open :is(#scene-card, #beat-snap, #colors-card, #more-settings) { display: none; }
@@ -472,6 +476,10 @@ body.folded #stage { display: block; position: fixed; top: 0; left: -200vw; widt
   .layer-name canvas { width: 40px; height: 23px; }
   .layer:not(.master) .layer-name i { width: auto; }
   .layer-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .layer .layer-edit { min-width: 26px; padding: 3px 0; }
+  .layer .layer-edit { min-width: 32px; padding: 3px 0; }
+  .layer-name { min-height: 38px; }
+  .layer [data-key=remove] { margin-left: 6px; }
+  .layer:not(.master, .open) .layer-edit { display: none; } /* open it to rename it */
+  body.folded #layers-above { grid-column: 1 / -1; }
   .layer-name span { display: none; }
 }

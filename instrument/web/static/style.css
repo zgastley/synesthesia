@@ -222,6 +222,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .out .jack { left: -23px; }
   .jack::before { width: 12px; height: 12px; }
   .jack.moment::before { width: 11px; height: 11px; }
+  /* The wires are short here: leave some of each to take hold of. */
+  .patch-bay.narrow .in .jack { clip-path: inset(0 12px 0 0); }
+  .patch-bay.narrow .out .jack { clip-path: inset(0 0 0 12px); }
   .cable .hit { stroke-width: 26; touch-action: none; }
   .patch-tools .btn { padding: 1px 12px; }
   .patch-say.hold { position: sticky; bottom: 0; z-index: 4; margin: 10px -12px -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #0c0c10; border-top: 1px solid var(--accent); color: var(--text); font-size: 13px; }

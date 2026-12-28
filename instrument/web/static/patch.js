@@ -499,6 +499,8 @@ window.addEventListener('pointerup', (e) => {
   drag.armed = true;
   lift();
 });
+// A finger that's moving a cable or a box isn't scrolling the page.
+bay.addEventListener('touchmove', (e) => { if ((drag && !drag.armed) || moving?.moved) e.preventDefault(); }, { passive: false });
 window.addEventListener('pointercancel', () => {
   if (tap) { tap = null; return; } // it was a scroll, so the cable keeps waiting
   if (moving) putBox(false); if (drag) stop();
