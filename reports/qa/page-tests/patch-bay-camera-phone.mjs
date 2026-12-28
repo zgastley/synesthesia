@@ -63,7 +63,7 @@ try{
  const wires=()=>ev(`platform.everything().settings.wires`);
 
  const T0=await ev(`document.querySelector('#wires [data-view=patch]').offsetWidth`);
- if(W<500){await ev(`document.getElementById('wires').open=true;document.getElementById('wires').scrollIntoView()`);await sleep(400);ok('phone gets the list',T0===0&&await ev(`document.getElementById('wires-patch').offsetHeight===0&&document.querySelectorAll('#wires-list li').length===2`));await shot('p0');}
+ if(W<500){await ev(`document.getElementById('wires').open=true;document.getElementById('wires').scrollIntoView()`);await sleep(400);ok('phone gets the patch bay',await ev(`document.getElementById('wires-patch').offsetHeight>0&&document.querySelectorAll('.cable').length===2`));await shot('p0');}
  else{await ev(`[...document.querySelectorAll('.tabs button')].find(b=>b.textContent==='Camera').click()`);await sleep(3500);await ev(`document.getElementById('wires').open=true;document.getElementById('wires').scrollIntoView();[...document.querySelectorAll('#wires-examples button')][0].click()`);await sleep(2500);
  console.log(await wires());ok('camera patch',await ev(`document.querySelectorAll('.cable').length>0&&[...document.querySelectorAll('.patch-bay .name')].some(n=>n.textContent==='Two colors')`));await shot('p0');}
  ok('fits',await ev(`document.documentElement.scrollWidth<=innerWidth`));

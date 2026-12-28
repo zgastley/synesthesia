@@ -15,6 +15,9 @@ came of it. Leave out photos, camera recordings and anyone's saved settings.
 - [Sound packs: film and acoustic, round 2](design/2026-12-27-sound-packs-film-2.md)
 - [Sound packs: soul and lo-fi, round 1](design/2026-12-27-sound-packs-soul-1.md)
 - [Sound packs: soul and lo-fi, round 2](design/2026-12-27-sound-packs-soul-2.md)
+- [Sound packs: synths and club](design/2026-12-27-sound-packs-synth-club.md)
+- [Sound packs: games and toys](design/2026-12-27-sound-packs-games-toys.md)
+- [Sound packs: orchestra and bronze](design/2026-12-27-sound-packs-orchestra-bronze.md)
 
 ## Security
 
@@ -49,6 +52,9 @@ came of it. Leave out photos, camera recordings and anyone's saved settings.
 - [Usability: someone who stumbles in, round 3](usability/2026-12-27-stumbler-3.md)
 - [Usability: a curious tinkerer, round 1](usability/2026-12-27-tinkerer-1.md)
 - [Usability: a curious tinkerer, round 2](usability/2026-12-27-tinkerer-2.md)
+- [Mobile: gestures and flow](usability/2026-12-27-mobile-gestures.md)
+- [Mobile: accessibility and reach](usability/2026-12-27-mobile-accessibility.md)
+- [Mobile: layout, and a picker for sounds](usability/2026-12-27-mobile-layout.md)
 
 ## Measurements
 
@@ -79,3 +85,5 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `covered.mjs` checks MIDI timing with the page hidden, as it is behind a DAW: end with `camera` to use the camera
 - `phone-camera.mjs` hides the video, as some phones do, and checks the camera can still be seen
 - `phone-wires.mjs` wires things up with a finger, on a phone-sized screen: give it a size, such as `360x700`
+- `phone-canvas.mjs` draws, scrolls, shares and records with a finger
+- `packs.mjs` plays every sound in the app, with and without a band

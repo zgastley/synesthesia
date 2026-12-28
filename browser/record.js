@@ -81,6 +81,13 @@ function save(file, seconds, why) {
   const watch = Object.assign(document.createElement('a'), { href: url, target: '_blank', textContent: 'Watch it' });
   const close = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Close', onclick: () => say() });
   const silent = platform.state().sound.output === 'midi' ? ' It has no sound, because that’s going out as MIDI.' : '';
+  // A phone has a better place for it than its downloads.
+  const f = matchMedia('(pointer: coarse)').matches && new File([file], name, { type: file.type });
+  if (f && navigator.canShare?.({ files: [f] })) {
+    const keep = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Save or share', onclick: () => navigator.share({ files: [f] }).catch((err) => { if (err.name !== 'AbortError') link.click(); }) });
+    say(`${why}Your video is ready: ${clock(seconds)}, ${(file.size / 1e6).toFixed(file.size < 1e7 ? 1 : 0)} MB.${silent} `, keep, ' ', watch, ' ', close);
+    return;
+  }
   say(`${why}Saved “${name}” to your downloads: ${clock(seconds)}, ${(file.size / 1e6).toFixed(file.size < 1e7 ? 1 : 0)} MB.${silent} `, watch, ' ', link, ' ', close);
   link.click();
 }

@@ -224,6 +224,7 @@ class Board {
   // is how far off still counts, for fingers.
   hit(x, y, reach) {
     const s = this.current;
+    if (s && Math.abs(x - s.x) < s.w * 0.6 && Math.abs(y - s.y) < s.h * 0.6) return { i: this.picked }; // on a small shape the handle reaches its middle
     if (s && Math.hypot(x - (s.x + s.w), y - (s.y + s.h)) < reach * 1.6) return { handle: true, i: this.picked };
     const g = this.canvas.getContext('2d');
     g.save();

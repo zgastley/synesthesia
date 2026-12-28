@@ -327,7 +327,8 @@ function draw() {
   [...$('scenes').querySelectorAll('button')].slice(0, -1).forEach((b, i) => { b.dataset.scene = ''; if (i < 9) b.title += ` (press ${i + 1})`; });
   $('scene-tools').replaceChildren(...tools);
   window.desk.draw();
-  for (const b of document.querySelectorAll('#rooms button')) b.setAttribute('aria-pressed', b.dataset.room === platform.state().sound.room);
+  $('room-pick').firstChild.textContent = platform.state().sound.room;
+  for (const b of document.querySelectorAll('#rooms [data-room]')) b.setAttribute('aria-pressed', b.dataset.room === platform.state().sound.room);
 }
 
 function bringBack() {
@@ -392,11 +393,26 @@ function name(id) {
   box.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
 }
 
+// The list of sounds opens in place, and stays open to try one after another.
+const listRooms = (open) => {
+  $('rooms').hidden = !open;
+  $('sounds-pane').classList.toggle('picking', open);
+  $('room-pick').setAttribute('aria-expanded', open);
+};
+const pickRoom = async (room) => { await platform.pickRoom(room); draw(); };
 $('rooms').append(...platform.rooms.map((room) => {
-  const b = chip(room, false, '', async () => { await platform.pickRoom(room); draw(); });
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'room' });
+  b.append(Object.assign(document.createElement('b'), { textContent: room }), Object.assign(document.createElement('span'), { textContent: platform.roomAbout(room) }));
   b.dataset.room = room;
+  b.onclick = () => (platform.state().sound.room === room ? listRooms(false) : pickRoom(room));
   return b;
-}));
+}), Object.assign(document.createElement('button'), { type: 'button', id: 'rooms-done', className: 'btn', textContent: 'Done', onclick: () => listRooms(false) }));
+$('room-pick').onclick = () => listRooms($('rooms').hidden);
+$('room-box').onkeydown = (e) => { if (e.key === 'Escape' && !$('rooms').hidden) { e.stopPropagation(); listRooms(false); $('room-pick').focus(); } };
+for (const b of document.querySelectorAll('#room-row .step')) b.onclick = () => {
+  const all = platform.rooms;
+  pickRoom(all[(all.indexOf(platform.state().sound.room) + Number(b.dataset.step) + all.length) % all.length]);
+};
 
 // ---- links ----
 // The scene travels in the link itself, after the #, which browsers don't
@@ -422,6 +438,9 @@ const unpack = async (code) => {
 
 $('share').onclick = async () => {
   const link = `${location.origin}${location.pathname}#scene=${await pack(JSON.stringify(withDrawing()))}`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { // a phone's own way of sharing
+    try { await navigator.share({ title: 'Synesthesia', url: link }); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
   const local = ['localhost', '127.0.0.1', ''].includes(location.hostname);
   let said = platform.drawing() ? 'Link copied. It opens your canvas with this sound and its wires.' : 'Link copied. It opens this sound and its wires, not your picture.';
   try { await navigator.clipboard.writeText(link); } catch { said = 'Copy this link:'; }

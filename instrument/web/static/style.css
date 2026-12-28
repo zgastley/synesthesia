@@ -224,6 +224,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .jack.moment::before { width: 11px; height: 11px; }
   .cable .hit { stroke-width: 26; touch-action: none; }
   .patch-tools .btn { padding: 1px 12px; }
+  .patch-say.hold { position: sticky; bottom: 0; z-index: 4; margin: 10px -12px -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #0c0c10; border-top: 1px solid var(--accent); color: var(--text); font-size: 13px; }
+  .patch-say .btn { margin: 0 0 0 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .cable .pulse.go { animation-duration: .01s; } .cable .glow { transition: none; } }
 .status { display: flex; align-items: center; gap: 4px 10px; min-height: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -59,7 +59,7 @@ try{
  const b=await ev(`(()=>{const r=document.querySelectorAll('#add-shapes button')[3].getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);const q=await at(900,250);
  const touch=(type,p)=>cdp('Input.dispatchTouchEvent',{type,touchPoints:p?[{x:p[0],y:p[1]}]:[]});
  await touch('touchStart',b);for(let i=1;i<=12;i++){await touch('touchMove',[b[0]+(q[0]-b[0])*i/12,b[1]+(q[1]-b[1])*i/12]);await sleep(16)}await shot('touch');await touch('touchEnd');await sleep(300);
- const s=JSON.parse(await ev(`JSON.stringify(${D}.board.shapes.at(-1))`));ok('touch drop',await n()===n0+1&&s.kind==='star'&&Math.abs(s.x-900)<12&&Math.abs(s.y-250)<12,JSON.stringify(s));
+ const s=JSON.parse(await ev(`JSON.stringify(${D}.board.shapes.at(-1))`));ok('touch drop',await n()===n0+1&&s.kind==='star'&&Math.abs(s.x-900)<12&&Math.abs(s.y-(250-44*1280/await ev(`document.getElementById('overlay').clientWidth`)))<12/* it's held above the finger */,JSON.stringify(s));
  await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
  // code
  await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=code]').click()`);await sleep(300);

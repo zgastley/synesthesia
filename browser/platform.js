@@ -161,6 +161,7 @@ window.platform = {
   state: () => ({ settings, sound, scan: sound.scan }),
   status: () => status,
   rooms: Object.keys(ROOMS),
+  roomAbout: (room) => ROOMS[room].about,
   setEffects(fx) {
     for (const k of EFFECTS) if (Number.isFinite(fx[k])) sound[k] = Math.max(0, Math.min(2, fx[k]));
     synth?.setEffects(sound.echo, sound.space);
@@ -343,7 +344,7 @@ const stage = el(`
     </div>
     <ul id="seen" aria-label="Colors in view"></ul>
     <p id="quiet" class="muted" role="status"></p>
-    <p id="private" class="muted">Your camera and photos stay on this device. Space plays and pauses, F freezes, M mutes, R records; number keys pick scenes.</p>
+    <p id="private" class="muted">Your camera and photos stay on this device. <span class="keys">Space plays and pauses, F freezes, M mutes, R records; number keys pick scenes.</span></p>
   </section>`);
 document.querySelector('main').before(stage);
 document.body.classList.add('browser');
@@ -441,7 +442,14 @@ document.getElementById('ableton').before(card);
       <details class="card" id="colors-card" data-section="sound-box" open><summary><h2>Sound</h2><span class="now"></span></summary>
         <div id="sound-tabs" class="tabs" role="group" aria-label="Sound view"><button type="button" class="btn" data-tab="sounds-pane">Sounds</button><button type="button" class="btn" data-tab="mixer">Mixer</button></div>
         <div id="sounds-pane">
-        <div class="line" data-knob="sound"><div id="rooms" class="chips"></div></div>
+        <div id="room-box">
+          <div id="room-row" data-knob="sound">
+            <button id="room-pick" class="btn" type="button" aria-expanded="false" aria-controls="rooms"><span></span><i class="chevron"></i></button>
+            <button class="btn step" type="button" data-step="-1" aria-label="Previous sound" title="Previous sound"><i class="chevron"></i></button>
+            <button class="btn step" type="button" data-step="1" aria-label="Next sound" title="Next sound"><i class="chevron"></i></button>
+          </div>
+          <div id="rooms" role="group" aria-label="Sounds" hidden></div>
+        </div>
         <div id="sound-more">
           <span id="room-about" class="muted"></span>
           <label class="knob" data-knob="echo">Echo <output></output><input id="echo" type="range" min="0" max="2" step="0.05"></label>
@@ -493,12 +501,14 @@ document.getElementById('ableton').before(card);
   if (innerWidth >= 1000) document.querySelector('.header-actions').before(document.getElementById('private'));
   else document.getElementById('screen').append(document.getElementById('stage-bar')); // Play stays in reach while you scroll
   document.getElementById('beat-here').append(document.querySelector('.beat'));
-  if (innerWidth < 700) document.getElementById('wires').open = false; // the picture first; remembered once opened
+  if (innerWidth < 1000) document.getElementById('line').after(document.getElementById('beat-here')); // it fits there
+  if (innerWidth < 700 || innerHeight < 500) document.getElementById('wires').open = false; // the picture first; remembered once opened
   document.querySelector('[data-section="live"] .live').before(document.getElementById('stats'));
   document.getElementById('panic').hidden = true; // Pause does it
   const record = el('<button id="film" class="btn" type="button" aria-pressed="false"><i></i><span>Record</span></button>');
   if (innerWidth >= 1000) document.querySelector('.header-actions').append(record);
-  else document.getElementById('beat-here').before(record); // in reach, like Play
+  else document.querySelector('#stage-bar .tabs').after(record); // in reach, like Play
+  if (innerWidth < 1000) document.getElementById('colors-card').before(document.getElementById('scene-card')); // read in the order they're seen
   document.querySelector('.header-actions').append(el('<button id="share" class="btn" type="button">Share</button>'), el('<button id="theme" class="btn" type="button"></button>'),
     el('<a id="github" class="btn" href="https://github.com/zgastley/synesthesia" title="The code and the manual, on GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>'));
 }
@@ -595,6 +605,8 @@ function wakeSynth() {
     synth.loadScratch().catch((err) => console.warn('no scratching:', err));
     // The system can pause audio, e.g. when headphones are unplugged.
     synth.ctx.onstatechange = wake;
+    // An iPhone's silent switch would mute it otherwise.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* it keeps its own way */ }
   }
   wake();
 }
@@ -696,7 +708,8 @@ function carry(button, kind, d) {
   let ghost = null;
   let carried = false;
   const drop = () => { ghost?.remove(); ghost = from = null; $('frame').classList.remove('dropping'); };
-  const over = (e) => { const r = overlay.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && r; };
+  const above = (e) => e.clientY - (e.pointerType === 'touch' ? 44 : 0); // where a finger doesn't hide it
+  const over = (e) => { const r = overlay.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && above(e) >= r.top && above(e) <= r.bottom && r; };
   button.title = `Drag it onto the canvas, or click to add a ${kind}`;
   button.addEventListener('pointerdown', (e) => {
     carried = false;
@@ -715,7 +728,7 @@ function carry(button, kind, d) {
       ghost = el(`<svg class="ghost" viewBox="-1 -1 2 2" preserveAspectRatio="none" width="${2 * w * scale}" height="${2 * h * scale}"><path d="${unit}" fill="${Board.PAINTS[brush]}"/></svg>`);
       document.body.append(ghost);
     }
-    ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
+    ghost.style.transform = `translate(${e.clientX}px, ${above(e)}px) translate(-50%, -50%)`;
     ghost.classList.toggle('over', !!over(e));
     $('frame').classList.toggle('dropping', !!over(e));
   });
@@ -724,7 +737,7 @@ function carry(button, kind, d) {
     drop();
     if (!r) return;
     hearable(brush);
-    board.add(kind, brush, (e.clientX - r.left) / r.width * Board.WIDTH, (e.clientY - r.top) / r.height * Board.HEIGHT);
+    board.add(kind, brush, (e.clientX - r.left) / r.width * Board.WIDTH, (above(e) - r.top) / r.height * Board.HEIGHT);
     redraw();
   });
   button.addEventListener('pointercancel', drop);
@@ -754,6 +767,24 @@ $('wires-undo').after(el('<button id="keep-wires" class="btn" type="button" titl
 $('keep-wires').onclick = () => { sound.keepWires = !sound.keepWires; saveSound(); window.desk.draw(); };
 $('keep-tempo').onclick = () => { sound.keepTempo = !sound.keepTempo; saveSound(); window.desk.draw(); };
 $('lock-board').onclick = () => { if (!sound.lock) { board.picked = -1; redraw(); } window.platform.setLock(!sound.lock); window.scenes?.draw(); };
+if (matchMedia('(pointer: coarse)').matches) $('screen').append($('take')); // stays in sight
+if (innerWidth < 1000) $('stage-bar').after($('problem'), $('asleep')); // where the Camera button is
+// A slider's label starts with its value, which would be read as its name.
+for (const label of document.querySelectorAll('label:has(output)')) {
+  const control = label.querySelector('input, select');
+  if (control && !control.hasAttribute('aria-label')) control.setAttribute('aria-label', label.firstChild.textContent.trim());
+}
+// A finger that scrolls past a slider shouldn't change it.
+let slid = null;
+window.addEventListener('pointerdown', (e) => { slid = e.pointerType === 'touch' && e.target.matches?.('input[type=range]:not(#scrub)') ? [e.target, e.target.value] : null; }, true);
+window.addEventListener('pointercancel', () => {
+  if (!slid) return;
+  const [slider, was] = slid;
+  slid = null;
+  if (slider.value === was) return;
+  slider.value = was;
+  for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
+}, true);
 $('undo-board').onclick = () => board.undo();
 $('clear-board').onclick = () => board.replace([]);
 $('reset-board').onclick = () => board.replace(Board.START);
@@ -764,6 +795,7 @@ $('random-board').onclick = () => {
   if (on.length < 2) for (const name of new Set(board.shapes.map((s) => s.color))) hearable(name);
 };
 $('draw').onclick = () => {
+  $('problem').textContent = '';
   if (onBoard()) return;
   const wasPaused = paused;
   if (video.srcObject) silence();
@@ -1013,6 +1045,7 @@ const deck = {
   letGo() { this.hand = null; },
 };
 const wrap = (x) => x - Math.floor(x);
+const DOUBLE = matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click';
 
 {
   const scrub = $('scrub');
@@ -1034,6 +1067,7 @@ const wrap = (x) => x - Math.floor(x);
     return [(e.clientX - b.left) * scale, (e.clientY - b.top) * scale, (e.pointerType === 'touch' ? 22 : 8) * scale];
   };
   overlay.onpointerdown = (e) => {
+    if (!e.isPrimary) return; // a second finger
     if (onBoard() && !sound.lock) {
       const held = board.press(...spot(e));
       showTools();
@@ -1045,7 +1079,13 @@ const wrap = (x) => x - Math.floor(x);
     start = { x: e.clientX, head: deck.head, moved: false };
     deck.grab(deck.head);
   };
+  // A finger that isn't on a shape can still scroll the page.
+  overlay.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    if (onBoard() && !sound.lock && board.hit(...spot(Object.assign({ pointerType: 'touch' }, { clientX: t.clientX, clientY: t.clientY })))) e.preventDefault();
+  }, { passive: false });
   overlay.onpointermove = (e) => {
+    if (!e.isPrimary) return;
     if (board.drag) { board.move(...spot(e)); redraw(); return; }
     if (onBoard() && sound.lock) overlay.style.cursor = '';
     else if (onBoard() && !start) overlay.style.cursor = { true: 'nwse-resize', false: 'move' }[!!board.hit(...spot(e))?.handle && 'true'] || (board.hit(...spot(e)) ? 'move' : '');
@@ -1055,6 +1095,7 @@ const wrap = (x) => x - Math.floor(x);
     if (start.moved) deck.grab(start.head + dx / overlay.clientWidth);
   };
   overlay.onpointerup = overlay.onpointercancel = (e) => {
+    if (!e.isPrimary) return;
     board.release();
     if (!start) return;
     if (!start.moved && e.type === 'pointerup') {
@@ -1320,7 +1361,16 @@ async function toggleColor(name) {
   window.scenes?.draw();
 }
 // The row redraws as things come and go, so a tap counts from its start.
-stage.addEventListener('pointerdown', (e) => { const b = e.target.closest('#seen [data-color]'); if (b && e.button === 0) { e.preventDefault(); toggleColor(b.dataset.color); } });
+stage.addEventListener('pointerdown', (e) => { const b = e.target.closest('#seen [data-color]'); if (!b || e.button !== 0) return;
+  e.preventDefault();
+  if (e.pointerType === 'touch') pressed = { name: b.dataset.color, x: e.clientX, y: e.clientY }; else toggleColor(b.dataset.color); // a finger may be starting to scroll
+});
+let pressed = null;
+window.addEventListener('pointercancel', () => { pressed = null; });
+window.addEventListener('pointerup', (e) => {
+  if (pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 10) toggleColor(pressed.name);
+  pressed = null;
+});
 stage.addEventListener('click', (e) => { const b = e.target.closest('#seen [data-color]'); if (b && e.detail === 0) toggleColor(b.dataset.color); });
 
 // The colors in view, by name; lit while they sound. It keeps the settings'
@@ -1490,7 +1540,7 @@ function mix() {
       fader.dataset.strip = id;
       if (id === 'all') fader.max = 1;
       fader.setAttribute('aria-label', id === 'all' ? 'Overall volume' : `${name} level`);
-      row.title = id === 'all' ? 'Everything. Scenes leave this alone.' : `${name}: 100% is normal. Double-click to go back to it.`;
+      row.title = id === 'all' ? 'Everything. Scenes leave this alone.' : `${name}: 100% is normal. ${DOUBLE} to go back to it.`;
       if (c) row.querySelector('.who').append(colorSquare(c.rgb));
       row.querySelector('.who').append(Object.assign(document.createElement('span'), { textContent: name }));
       const move = (v) => {
@@ -1507,7 +1557,14 @@ function mix() {
         window.sheet?.refresh();
       };
       fader.oninput = () => move(Number(fader.value));
-      fader.ondblclick = () => move(id === 'beat' ? 0.7 : 1);
+      const reset = () => move(id === 'beat' ? 0.7 : 1);
+      fader.ondblclick = reset;
+      let tapped = 0;
+      fader.onpointerup = (e) => { // two taps aren't a double click on a slider
+        if (e.pointerType !== 'touch') return;
+        if (e.timeStamp - tapped < 350) setTimeout(reset); // after the tap has moved it
+        tapped = e.timeStamp;
+      };
       strips.set(id, { row, fader, c, port: c ? c.port : id === 'beat' && beat.port });
     }
     $('strips').replaceChildren(...[...strips.values()].map((s) => s.row));
@@ -1522,7 +1579,7 @@ function mix() {
   }
   window.desk?.live();
   const n = Object.keys(sound.levels).filter((k) => colors.some((c) => c.name === k)).length;
-  $('mixer').querySelector('.now').textContent = n ? `${n} color${n > 1 ? 's' : ''} moved. Double-click a fader to put it back.` : 'How loud each thing is. The bars show what it’s adding right now.';
+  $('mixer').querySelector('.now').textContent = n ? `${n} color${n > 1 ? 's' : ''} moved. ${DOUBLE} a fader to put it back.` : 'How loud each thing is. The bars show what it’s adding right now.';
 }
 // The Sound card shows the sounds or the mixer.
 const TAB_KEY = 'chromesthesia-sound-tab';

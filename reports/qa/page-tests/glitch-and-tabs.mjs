@@ -65,11 +65,11 @@ try{
 
  const vis=q=>ev(`!!document.querySelector(${JSON.stringify(q)})?.checkVisibility()`);const tab=n=>clickEl('[data-tab='+n+']');
  // the Sound card
- ok('sounds first',await vis('#rooms')&&!await vis('#strips'));ok('mixer tab in sight',await ev(`(()=>{const r=document.querySelector('[data-tab=mixer]').getBoundingClientRect();return innerWidth<700||r.bottom<800})()`));await shot('a');
+ ok('sounds first',await vis('#room-pick')&&!await vis('#strips'));ok('mixer tab in sight',await ev(`(()=>{const r=document.querySelector('[data-tab=mixer]').getBoundingClientRect();return innerWidth<700||r.bottom<800})()`));await shot('a');
  await ev(`document.querySelector('#sound-tabs').scrollIntoView({block:'center'})`);await tab('mixer');await sleep(300);ok('mixer shows',await vis('#strips')&&!await vis('#rooms'));await sleep(500);await shot('b');
  await cdp('Page.reload');await sleep(2000);ok('tab remembered',await vis('#strips'));
  await ev(`document.querySelector('#colors-card > summary').click()`);await sleep(300);ok('folds up',!await vis('#strips')&&!await vis('#sound-tabs')&&(await T('#colors-card > summary .now'))==='Dusk');await shot('c');
- await ev(`window.desk.show('sound')`);await sleep(300);ok('a link to a sound opens it',await vis('#rooms'));
+ await ev(`window.desk.show('sound')`);await sleep(300);ok('a link to a sound opens it',await vis('#room-pick'));
  await sleep(200);await clickEl('#play');await sleep(1500);
  // glitches
  await ev(`(()=>{const y=${D}.synth;window.Gl=[];const b=y.breakUp.bind(y);y.breakUp=c=>{Gl.push(c);b(c)}})()`);ok('loaded',await ev(`!!${D}.synth.glitcher`));

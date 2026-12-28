@@ -26,7 +26,7 @@ const ROOMS = {
   },
   Tape: {
     warmth: 2.2, top: 5200, wobble: 9, echo: 0.22, echoBeats: 0.75, reverb: 0.35, room: 1.8, duck: 0.3, hiss: 0.0035, drums: 1.8,
-    about: 'Worn cassette: pianos, plucks, wobble and hiss, close up',
+    about: 'Worn cassette: pianos, plucks and hiss',
     sounds: { pad: 'keys', lead: 'felt', bass: 'round', arp: 'pluck', color: 'bell', drum: 'dusty' },
     colors: {
       Red: 'felt', Orange: 'keys', Yellow: 'bell', Green: 'loop', Cyan: 'pluck', Blue: 'round',
@@ -35,7 +35,7 @@ const ROOMS = {
   },
   Night: {
     warmth: 1.6, top: 12000, open: 5500, wobble: 1, echo: 0.38, echoBeats: 0.75, reverb: 0.5, room: 2.8, duck: 0.65, hiss: 0, drums: 1.5,
-    about: 'Bright synths and a growling bass, wide and clean',
+    about: 'Bright synths, growling bass, wide and clean',
     sounds: { pad: 'wide', lead: 'glide', bass: 'growl', arp: 'pluck', color: 'glass', drum: 'machine' },
     colors: {
       Red: 'glide', Orange: 'pluck', Yellow: 'glass', Green: 'wide', Cyan: 'glow', Blue: 'growl',
@@ -44,7 +44,7 @@ const ROOMS = {
   },
   Timber: {
     warmth: 1.3, top: 7500, open: 5000, wobble: 1, echo: 0.12, echoBeats: 1, reverb: 0.35, room: 1.1, duck: 0, hiss: 0, drums: 1.6,
-    about: 'Marimba, bowed strings and hand drums in a small wooden room',
+    about: 'Marimba, bowed strings and hand drums',
     sounds: { pad: 'roll', lead: 'bow', bass: 'round', arp: 'thumb', color: 'reed', drum: 'skin' },
     colors: {
       Red: 'bow', Orange: 'roll', Yellow: 'reed', Green: 'roll', Cyan: 'thumb', Blue: 'bow',
@@ -53,7 +53,7 @@ const ROOMS = {
   },
   Frost: {
     warmth: 1, top: 11000, open: 5000, wobble: 3, echo: 0.3, echoBeats: 2, reverb: 1, room: 6.5, duck: 0, hiss: 0, drums: 1.3,
-    about: 'Bowed metal, breath and prepared piano, far away in cold air',
+    about: 'Bowed metal and breath, far off in the cold',
     sounds: { pad: 'bowed', lead: 'breath', bass: 'sub', arp: 'bolt', color: 'bell', drum: 'metal' },
     colors: {
       Red: 'breath', Orange: 'bolt', Yellow: 'bowed', Green: 'bowed', Cyan: 'breath', Blue: 'sub',
@@ -62,7 +62,7 @@ const ROOMS = {
   },
   Sunday: {
     warmth: 1.9, top: 8500, wobble: 1, echo: 0.12, echoBeats: 1, reverb: 0.5, room: 2.2, duck: 0.1, hiss: 0.001, drums: 1.7,
-    about: 'Church organ, warm bass and a live kit in a wooden room',
+    about: 'Church organ, warm bass and a live kit',
     sounds: { pad: 'organ', lead: 'shout', bass: 'finger', arp: 'keys', color: 'felt', drum: 'live' },
     colors: {
       Red: 'shout', Orange: 'keys', Yellow: 'felt', Green: 'organ', Cyan: 'glow', Blue: 'finger',
@@ -71,7 +71,7 @@ const ROOMS = {
   },
   Vinyl: {
     warmth: 2.2, top: 7000, wobble: 4, echo: 0.12, echoBeats: 0.5, reverb: 0.2, room: 1, duck: 0.4, hiss: 0.0015, crackle: 0.02, drums: 1.8,
-    about: 'A scratched soul record: barking keys, flute, upright bass, hard drums',
+    about: 'Scratched soul: keys, flute, hard drums',
     sounds: { pad: 'wurli', lead: 'flute', bass: 'upright', arp: 'felt', color: 'bell', drum: 'break' },
     colors: {
       Red: 'flute', Orange: 'wurli', Yellow: 'reed', Green: 'choir', Cyan: 'glow', Blue: 'upright',
@@ -80,11 +80,65 @@ const ROOMS = {
   },
   Rain: {
     warmth: 0.9, top: 14000, open: 6000, wobble: 0, echo: 0.5, echoBeats: 2, reverb: 0.5, room: 2.2, duck: 0, hiss: 0, drums: 1.2,
-    about: 'Soft mallets, breath and dripping water under a porch roof',
+    about: 'Soft mallets and dripping water on a porch',
     sounds: { pad: 'breath', lead: 'leaf', bass: 'clay', arp: 'drop', color: 'glass', drum: 'brush' },
     colors: {
       Red: 'leaf', Orange: 'breath', Yellow: 'drop', Green: 'reed', Cyan: 'glass', Blue: 'clay',
       Indigo: 'sub', Violet: 'breath', White: 'drop', Light_Gray: 'breath', Dark_Gray: 'reed', Black: 'clay',
+    },
+  },
+  Laser: {
+    warmth: 1.4, top: 13000, open: 6500, wobble: 3, echo: 0.3, echoBeats: 1, reverb: 0.55, room: 2, duck: 0.35, hiss: 0, drums: 1.6,
+    about: 'Synth brass, chugging bass, huge neon drums',
+    sounds: { pad: 'blaze', lead: 'razor', bass: 'chug', arp: 'keys', color: 'bell', drum: 'gated' },
+    colors: {
+      Red: 'razor', Orange: 'blaze', Yellow: 'keys', Green: 'choir', Cyan: 'razor', Blue: 'chug',
+      Indigo: 'chug', Violet: 'blaze', White: 'bell', Light_Gray: 'choir', Dark_Gray: 'blaze', Black: 'chug',
+    },
+  },
+  Cellar: {
+    warmth: 2, top: 6500, open: 4000, wobble: 2, echo: 0.65, echoBeats: 1.5, reverb: 0.45, room: 3.4, duck: 0.75, hiss: 0.0015, drums: 1.7,
+    about: 'Dub chords, squelchy bass and deep echo',
+    sounds: { pad: 'stab', lead: 'reed', bass: 'squelch', arp: 'organ', color: 'bolt', drum: 'club' },
+    colors: {
+      Red: 'reed', Orange: 'organ', Yellow: 'bolt', Green: 'stab', Cyan: 'loop', Blue: 'squelch',
+      Indigo: 'sub', Violet: 'stab', White: 'bolt', Light_Gray: 'loop', Dark_Gray: 'organ', Black: 'squelch',
+    },
+  },
+  Arcade: {
+    warmth: 1.8, top: 8000, open: 5000, wobble: 1, echo: 0.3, echoBeats: 0.75, reverb: 0.2, room: 0.9, duck: 0.35, hiss: 0, drums: 1.5,
+    about: 'Square waves, blips and crunchy drums',
+    sounds: { pad: 'mosaic', lead: 'chip', bass: 'round', arp: 'blip', color: 'glass', drum: 'bits' },
+    colors: {
+      Red: 'chip', Orange: 'blip', Yellow: 'glass', Green: 'mosaic', Cyan: 'glow', Blue: 'round',
+      Indigo: 'sub', Violet: 'choir', White: 'blip', Light_Gray: 'mosaic', Dark_Gray: 'choir', Black: 'growl',
+    },
+  },
+  Attic: {
+    warmth: 1.7, top: 7500, open: 4500, wobble: 4, echo: 0.15, echoBeats: 1, reverb: 0.45, room: 1.4, duck: 0, hiss: 0.0006, drums: 1.5,
+    about: 'Music box, toy piano and tin drums',
+    sounds: { pad: 'reed', lead: 'toy', bass: 'clay', arp: 'box', color: 'leaf', drum: 'tin' },
+    colors: {
+      Red: 'flute', Orange: 'toy', Yellow: 'box', Green: 'reed', Cyan: 'leaf', Blue: 'clay',
+      Indigo: 'sub', Violet: 'glow', White: 'box', Light_Gray: 'toy', Dark_Gray: 'reed', Black: 'clay',
+    },
+  },
+  Overture: {
+    warmth: 1.1, top: 12500, open: 4500, wobble: 0, echo: 0.1, echoBeats: 1, reverb: 0.7, room: 3.4, duck: 0, hiss: 0, drums: 1.1,
+    about: 'Strings, horns, harp and a great bass drum',
+    sounds: { pad: 'strings', lead: 'horns', bass: 'strings', arp: 'harp', color: 'flute', drum: 'grand' },
+    colors: {
+      Red: 'horns', Orange: 'horns', Yellow: 'flute', Green: 'strings', Cyan: 'harp', Blue: 'strings',
+      Indigo: 'sub', Violet: 'strings', White: 'harp', Light_Gray: 'flute', Dark_Gray: 'horns', Black: 'sub',
+    },
+  },
+  Bronze: {
+    warmth: 1.3, top: 10000, open: 5000, wobble: 1, echo: 0.25, echoBeats: 1.5, reverb: 0.4, room: 1.6, duck: 0, hiss: 0, drums: 1.5,
+    about: 'Struck bronze, a lute and small gongs',
+    sounds: { pad: 'glow', lead: 'lute', bass: 'upright', arp: 'gong', color: 'leaf', drum: 'gongs' },
+    colors: {
+      Red: 'lute', Orange: 'gong', Yellow: 'gong', Green: 'glow', Cyan: 'lute', Blue: 'upright',
+      Indigo: 'gong', Violet: 'leaf', White: 'gong', Light_Gray: 'glow', Dark_Gray: 'leaf', Black: 'clay',
     },
   },
 };
@@ -95,25 +149,40 @@ const SOUND_NAMES = {
   roll: 'Rolled marimba', bow: 'Bowed string', thumb: 'Kalimba', breath: 'Breath', bowed: 'Bowed metal', bolt: 'Prepared piano',
   organ: 'Organ', shout: 'Solo organ', finger: 'Finger bass', wurli: 'Reed piano', flute: 'Flute', upright: 'Upright bass',
   leaf: 'Soft mallet', drop: 'Water drops', clay: 'Clay bass', loop: 'Worn loop',
+  blaze: 'Synth brass', razor: 'Razor synth', chug: 'Chugging bass', stab: 'Dub chord', squelch: 'Squelch bass',
+  chip: 'Game voice', mosaic: 'Square pad', blip: 'Blip', toy: 'Toy piano', box: 'Music box',
+  strings: 'String section', horns: 'Horns', harp: 'Harp', gong: 'Struck bronze', lute: 'Lute',
   brush: 'Drums: brushes', dusty: 'Drums: dusty', machine: 'Drums: machine',
   skin: 'Drums: hands', metal: 'Drums: metal', live: 'Drums: live', break: 'Drums: break',
+  gated: 'Drums: gated', club: 'Drums: club',
+  bits: 'Drums: game', tin: 'Drums: tin toys',
+  grand: 'Drums: orchestra', gongs: 'Drums: small gongs',
 };
 
 // Sounds by kind, as in the menu, and what an object's shape means to each. A
 // circle always plays the sound as it is.
 const FAMILIES = {
-  Bass: { shape: 'Rounder is long and smooth; spikier is short and punchy.', sounds: ['round', 'sub', 'growl', 'finger', 'upright', 'clay'] },
-  Drums: { shape: 'Rounder drums boom; spikier ones crack.', sounds: ['brush', 'dusty', 'machine', 'skin', 'metal', 'live', 'break'] },
-  'Pianos and keys': { shape: 'Rounder is a softer touch; spikier hits the keys harder.', sounds: ['felt', 'keys', 'wurli', 'bolt'] },
-  'Organs and solo synth': { shape: 'Corners pull out more stops: a triangle adds the 3rd, a star the 5th.', swells: 0.4, sounds: ['organ', 'shout', 'glide'] },
-  'Voices and pads': { shape: 'Rounder is hazy and dark; spikier opens up bright.', swells: 0.4, sounds: ['choir', 'wide', 'loop'] },
-  'Winds and strings': { shape: 'A smooth edge holds steady; a jagged one trembles.', swells: 0.4, sounds: ['flute', 'reed', 'breath', 'bow', 'bowed'] },
-  'Bells and mallets': { shape: 'Rounder rings pure; spikier clangs like metal.', swells: 0.6, after: 0.3, sounds: ['bell', 'glass', 'glow', 'leaf', 'roll'] },
-  Plucks: { shape: 'Count the bumps: a triangle plucks three times, a star five.', sounds: ['pluck', 'thumb', 'drop'] },
+  Bass: { shape: 'Rounder is long and smooth; spikier is short and punchy.', sounds: ['round', 'sub', 'growl', 'finger', 'upright', 'clay', 'chug', 'squelch'] },
+  Drums: { shape: 'Rounder drums boom; spikier ones crack.', sounds: ['brush', 'dusty', 'machine', 'skin', 'metal', 'live', 'break', 'gated', 'club', 'bits', 'tin', 'grand', 'gongs'] },
+  'Pianos and keys': { shape: 'Rounder is a softer touch; spikier hits the keys harder.', sounds: ['felt', 'keys', 'wurli', 'bolt', 'toy'] },
+  'Organs and solo synth': { shape: 'Corners pull out more stops: a triangle adds the 3rd, a star the 5th.', swells: 0.4, sounds: ['organ', 'shout', 'glide', 'razor', 'chip'] },
+  'Voices and pads': { shape: 'Rounder is hazy and dark; spikier opens up bright.', swells: 0.4, sounds: ['choir', 'wide', 'loop', 'blaze', 'stab', 'mosaic'] },
+  'Winds and strings': { shape: 'A smooth edge holds steady; a jagged one trembles.', swells: 0.4, sounds: ['flute', 'reed', 'breath', 'bow', 'bowed', 'strings', 'horns'] },
+  'Bells and mallets': { shape: 'Rounder rings pure; spikier clangs like metal.', swells: 0.6, after: 0.3, sounds: ['bell', 'glass', 'glow', 'leaf', 'roll', 'box', 'gong'] },
+  Plucks: { shape: 'Count the bumps: a triangle plucks three times, a star five.', sounds: ['pluck', 'thumb', 'drop', 'blip', 'harp', 'lute'] },
 };
 const familyOf = Object.fromEntries(Object.values(FAMILIES).flatMap((f) => f.sounds.map((id) => [id, f])));
 
 const SOFT_CLIP = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 3));
+
+// pulse is a game console's square wave, high for `width` of each turn, as
+// harmonics for Synth.wave. Its top is rounded off, and nothing can alias.
+const pulse = (width) => Object.fromEntries(Array.from({ length: 32 }, (_, i) => i + 1)
+  .map((n) => [n, Math.abs(Math.sin(n * Math.PI * width)) / n / (1 + (n / 18) ** 2)]));
+const PULSES = { thin: pulse(0.125), quarter: pulse(0.25), square: pulse(0.5) };
+
+// A rising sawtooth through this is a pluck each time it starts over.
+const PLUCKED = Float32Array.from({ length: 1025 }, (_, i) => Math.exp(-5 * i / 1024));
 
 class Synth {
   constructor(ctx = new AudioContext({ latencyHint: 'interactive' })) {
@@ -638,6 +707,18 @@ class Synth {
     g.gain.exponentialRampToValueAtTime(0.0001, t + length);
     n.connect(this.node('createBiquadFilter', filter)).connect(g).connect(env);
     n.start(t, buffer === this.noise ? rand(0, 0.5) : 0, length + 0.05);
+    return n;
+  }
+
+  // slam is a burst that stays loud, then shuts: a big room behind a gate.
+  slam(t, length, filter, level, env) {
+    const n = this.node('createBufferSource', { buffer: this.noise });
+    const g = this.gain(level);
+    g.gain.setValueAtTime(level, t);
+    g.gain.linearRampToValueAtTime(level * 0.5, t + length);
+    g.gain.setTargetAtTime(0, t + length, 0.008);
+    n.connect(this.node('createBiquadFilter', filter)).connect(g).connect(env);
+    n.start(t, rand(0, 0.5), length + 0.07);
     return n;
   }
 
@@ -1202,6 +1283,365 @@ const INSTRUMENTS = {
     return s.held(env, [pot, bend], 0.5, t);
   },
 
+  // Synth brass: it scoops up to the note, and the filter blares, then settles.
+  blaze(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.2, 0.2), echo: 0.25, reverb: 0.7, duck: true });
+    const level = 0.15 * (0.4 + 0.6 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.035);
+    env.gain.setTargetAtTime(level * 0.8, t + 0.035, 0.5);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 2 });
+    filter.frequency.setValueAtTime(Math.max(350, f), t);
+    filter.frequency.setTargetAtTime(Math.max(1200 + 2600 * v, 2 * f), t, 0.06);
+    filter.frequency.setTargetAtTime(Math.max(900 + 700 * v, 1.5 * f), t + 0.22, 0.45);
+    // Far from equal, or they'd cancel out as they drift.
+    const oscs = [[0, 0.7, -0.25], [9, 0.25, 0.7]].map(([cents, amount, pan]) => {
+      const o = s.osc(t, 'sawtooth', f);
+      o.detune.setValueAtTime(cents - 40, t);
+      o.detune.setTargetAtTime(cents, t, 0.03);
+      o.connect(s.gain(amount)).connect(s.node('createStereoPanner', { pan })).connect(filter);
+      return o;
+    });
+    s.follow(env, [[s.port.open, filter.detune]]);
+    s.lean(filter.detune, t, opens);
+    filter.connect(env);
+    return s.held(env, oscs, 0.45, t);
+  },
+
+  // A thin, bright lead. A sawtooth less a late copy of itself is a pulse, and
+  // moving the copy changes its width.
+  razor(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.15, 0.15), echo: 0.8, reverb: 0.5 });
+    const level = 0.145 * (0.4 + 0.6 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.012);
+    env.gain.setTargetAtTime(level * 0.8, t + 0.012, 0.4);
+    const saw = s.osc(t, 'sawtooth', f);
+    const late = s.ctx.createDelay(0.1);
+    late.delayTime.value = Math.min(0.05, 0.27 / f);
+    const width = s.lfo(t, rand(0.3, 0.45));
+    width.connect(s.gain(Math.min(0.02, 0.1 / f))).connect(late.delayTime);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 1.5 });
+    filter.frequency.setValueAtTime(Math.max(1800 + 2800 * v, 2 * f), t);
+    filter.frequency.setTargetAtTime(Math.max(1400 + 1300 * v, 1.5 * f), t, 0.25);
+    saw.connect(filter);
+    saw.connect(late).connect(s.gain(-0.7)).connect(filter); // not all of it, so no bend can cancel the note
+    const vib = s.sway(env, s.turns.breath.now, saw.detune, 0);
+    vib.setValueAtTime(0, t);
+    vib.setTargetAtTime(11, t + 0.4, 0.25);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    filter.connect(env);
+    const more = s.stops(t, f);
+    if (more) {
+      const pulled = s.gain(0);
+      s.lean(pulled.gain, t, (x) => Math.min(0.8, 0.5 * x));
+      more.connect(pulled).connect(env);
+    }
+    return s.held(env, more ? [saw, width, more] : [saw, width], 0.25, t);
+  },
+
+  // Bass that chugs in eighths for as long as it's held. Only its
+  // overtones move, so the low end stays put.
+  chug(s, t, f, v) {
+    const env = s.strip({ duck: true });
+    s.punch(env, t, 0.005, 0.27 * (0.55 + 0.45 * v), 0.6 / (0.55 + 0.45 * v), 0.6);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 4 });
+    s.dig(filter, t, 500 + 1600 * v, 480 + 200 * v, 0.09);
+    // The upper octave is quiet, or it would cancel every other overtone as it drifts.
+    const oscs = [[1, 'sine', 0.85], [1, 'sawtooth', 0.38], [2, 'sawtooth', 0.08]].map(([ratio, type, amount]) => {
+      const o = s.osc(t, type, f * ratio, ratio === 2 ? 5 : 0);
+      o.connect(s.gain(amount)).connect(type === 'sine' ? env : filter);
+      return o;
+    });
+    const eighth = s.beat / 2;
+    const pump = s.lfo(t + eighth / 2, 1 / eighth, 'sawtooth'); // half a turn late, so it jumps on the eighths
+    const soft = s.node('createBiquadFilter', { type: 'lowpass', frequency: 60 });
+    const hit = s.gain(0.8);
+    pump.connect(soft).connect(s.gain(-1200)).connect(filter.detune);
+    soft.connect(s.gain(-0.45)).connect(hit.gain);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    s.knock(t, oscs);
+    filter.connect(hit).connect(env);
+    return s.held(env, [...oscs, pump], 0.12, t);
+  },
+
+  // A dub chord in one note: the overtones a chord would share, struck, then
+  // left to open slowly in the dark.
+  stab(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.35, 0.35), echo: 1, reverb: 0.8, duck: true });
+    const level = 0.09 * (0.4 + 0.6 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.004);
+    env.gain.setTargetAtTime(level * 0.4, t + 0.03, 0.14);
+    env.gain.setTargetAtTime(level * 0.6, t + 0.6, 1);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 6 });
+    filter.frequency.setValueAtTime(Math.max(700 + 1500 * v, 2 * f), t);
+    filter.frequency.setTargetAtTime(Math.max(450, 1.2 * f), t + 0.02, 0.1);
+    filter.frequency.setTargetAtTime(Math.max(900, 2 * f), t + 0.6, 1.5);
+    const oscs = [[0, 0.8], [-11, 0.22]].map(([cents, amount]) => {
+      const o = s.wave(t, f, 'stab', { 1: 0.8, 2: 0.55, 3: 0.6, 4: 0.35, 6: 0.4, 8: 0.2, 9: 0.2, 12: 0.2 });
+      o.detune.value = cents;
+      o.connect(s.gain(amount)).connect(filter);
+      return o;
+    });
+    s.follow(env, [[s.port.open, filter.detune]]);
+    s.lean(filter.detune, t, opens);
+    filter.connect(env);
+    return s.held(env, oscs, 0.5, t);
+  },
+
+  // A squelch: a sharply tuned filter that snaps shut, then wanders, driven
+  // hard. The sine under it keeps it a bass.
+  squelch(s, t, f, v) {
+    const env = s.strip({ echo: 0.12, duck: true });
+    s.punch(env, t, 0.005, 0.29 * (0.55 + 0.45 * v), 0.6 / (0.55 + 0.45 * v), 0.7);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 15 });
+    s.dig(filter, t, 550 + 1900 * v, 460, 0.16);
+    const oscs = [s.osc(t, 'sine', f), s.osc(t, 'sawtooth', f)];
+    oscs[0].connect(s.gain(0.8)).connect(env);
+    oscs[1].connect(s.gain(0.22)).connect(filter).connect(s.node('createWaveShaper', { curve: SOFT_CLIP })).connect(s.gain(0.3)).connect(env);
+    const hand = s.lfo(t, rand(0.12, 0.2)); // on the filter's knob
+    hand.connect(s.gain(600)).connect(filter.detune);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    s.knock(t, oscs);
+    return s.held(env, [...oscs, hand], 0.12, t);
+  },
+
+  // A game's singing voice: a square wave, thin at first, then full, with
+  // vibrato that comes late. It steps between notes where glide slides.
+  chip(s, t, f, v) {
+    const env = s.strip({ pan: 0.05, echo: 0.6, reverb: 0.5 });
+    const level = 0.1 * (0.4 + 0.6 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level * 1.25, t + 0.006);
+    env.gain.setTargetAtTime(level, t + 0.006, 0.12);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.5, frequency: Math.max(1.5 * f, 1800 + 2200 * v) });
+    s.follow(env, [[s.port.open, filter.detune]]);
+    const [full, thin] = [s.wave(t, f, 'quarter', PULSES.quarter), s.wave(t, f, 'thin', PULSES.thin)];
+    const [filled, bite] = [s.gain(0.3), s.gain(1.2)];
+    filled.gain.setTargetAtTime(1, t + 0.02, 0.04);
+    bite.gain.setTargetAtTime(0, t + 0.02, 0.04);
+    full.connect(filled).connect(filter);
+    thin.connect(bite).connect(filter);
+    thin.stop(t + 0.5); // long gone by then
+    const cents = s.gain(0);
+    cents.gain.setTargetAtTime(11, t + 0.3, 0.2);
+    s.follow(env, [[s.turns.fast.now, cents]]);
+    cents.connect(full.detune);
+    const more = s.stops(t, f);
+    if (more) {
+      const pulled = s.gain(0);
+      s.lean(pulled.gain, t, (x) => Math.min(0.55, 0.35 * x));
+      cents.connect(more.detune);
+      more.connect(pulled).connect(filter);
+    }
+    filter.connect(env);
+    return s.held(env, more ? [full, more] : [full], 0.18, t);
+  },
+
+  // Square waves that keep changing width, and a quiet octave twinkling on
+  // the sixteenths. The two widths run in step, so they never cancel out.
+  mosaic(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.3, 0.3), echo: 0.2, reverb: 0.8, duck: true });
+    env.gain.setValueAtTime(0, t);
+    env.gain.setTargetAtTime(0.082 * (0.5 + 0.5 * v), t, 0.1);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.6 });
+    filter.frequency.setValueAtTime(500, t);
+    filter.frequency.setTargetAtTime(Math.max(1.2 * f, 650 + 600 * v), t, 0.25);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    s.lean(filter.detune, t, opens);
+    const drift = s.lfo(t, rand(0.16, 0.3));
+    const oscs = [['square', 0.5, 0.35], ['thin', 0.9, -0.6]].map(([name, middle, amount]) => {
+      const o = s.wave(t, f, name, PULSES[name]);
+      const share = s.gain(middle);
+      drift.connect(s.gain(amount)).connect(share.gain);
+      o.connect(share).connect(filter);
+      return o;
+    });
+    const high = s.osc(t, 'triangle', 2 * f);
+    const twinkle = s.gain(0.1);
+    const steps = s.lfo(t, 2 / s.beat, 'square');
+    steps.connect(s.node('createBiquadFilter', { type: 'lowpass', frequency: 25 })).connect(s.gain(0.08)).connect(twinkle.gain);
+    high.connect(twinkle).connect(filter);
+    filter.connect(env);
+    return s.held(env, [...oscs, high, drift, steps], 1.1, t);
+  },
+
+  // A blip: it hops up an octave, then rings on quietly as something rounder.
+  blip(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.5, 0.5), echo: 0.9, reverb: 0.5 });
+    const level = 0.4 + 0.6 * v;
+    const bright = Math.max(2 * f, 1500 + 3000 * v);
+    const dull = Math.max(1.2 * f, 700);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.14 * level, t + 0.004);
+    env.gain.setTargetAtTime(0.035 * level, t + 0.03, 0.13);
+    const o = s.wave(t, f, 'square', PULSES.square);
+    const hop = (at) => {
+      o.frequency.setValueAtTime(f / 2, at);
+      o.frequency.setValueAtTime(f, at + 0.028);
+    };
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.8, frequency: bright });
+    filter.frequency.setValueAtTime(bright, t);
+    filter.frequency.setTargetAtTime(dull, t + 0.03, 0.09);
+    hop(t);
+    s.strokes(t, env, 0.14 * level, 0.035 * level, 0.13, (at) => {
+      hop(at);
+      filter.frequency.setTargetAtTime(0.85 * bright, at, 0.0015);
+      filter.frequency.setTargetAtTime(dull, at + 0.03, 0.09);
+    });
+    s.follow(env, [[s.port.open, filter.detune]]);
+    o.connect(filter).connect(env);
+    return s.held(env, [o], 0.25, t);
+  },
+
+  // Toy piano: little hammers on steel rods, and a lot of wood. Each rod was
+  // cut by hand, so each key is a few cents out, always by the same amount.
+  toy(s, t, f, v, note) {
+    const env = s.strip({ pan: Math.max(-0.4, Math.min(0.4, Math.log2(f / 330) * 0.25)), echo: 0.4, reverb: 0.6 });
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.16 * (0.4 + 0.6 * v), t + 0.002);
+    const long = Math.min(2, 400 / f + 0.6);
+    const hard = Math.min(4, 2.4 ** s.spiky);
+    const rod = f * 2 ** ((note * 5 % 9 - 4) / 1200);
+    const oscs = s.tones(t, rod, [
+      [1, 1, long], [2.98, 0.28 * (0.4 + 0.6 * v) * Math.min(2, 1.5 ** s.spiky), long * 0.6],
+      [5.43, 0.16 * v * hard, 0.3], [8.9, 0.07 * v * hard, 0.12],
+    ], env, true);
+    s.burst(t, 0.035, { type: 'bandpass', frequency: 850, Q: 2 }, 0.35, env);
+    s.burst(t, 0.012, { type: 'bandpass', frequency: 3200, Q: 1 }, 0.14 * v, env);
+    return s.held(env, oscs, 0.35, t);
+  },
+
+  // Music box: the pin plucks once a beat for as long as it's held, slower
+  // and slower as the spring runs down, though it never quite stops.
+  box(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.45, 0.45), echo: 0.5, reverb: 0.8 });
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.12 * (0.4 + 0.6 * v), t + 0.003);
+    const every = Math.max(0.4, Math.min(0.9, s.beat));
+    const comb = s.gain(1);
+    comb.gain.setValueAtTime(1, t);
+    comb.gain.setTargetAtTime(0.12, t + 0.005, 0.28);
+    const pins = s.lfo(t + every / 2, 1 / every, 'sawtooth'); // half a turn late, so it first starts over at `every`
+    pins.frequency.setTargetAtTime(0.55 / every, t + 2 * every, 5);
+    const again = s.gain(0);
+    again.gain.setValueAtTime(0, t + every / 2);
+    again.gain.linearRampToValueAtTime(0.65, t + 0.9 * every);
+    pins.connect(s.node('createWaveShaper', { curve: PLUCKED })).connect(s.node('createBiquadFilter', { type: 'lowpass', frequency: 90, Q: 0.5 }))
+      .connect(again).connect(comb.gain);
+    const tines = [[1, 1], [2, 0.38], [3, 0.12 * v]].filter(([n]) => f * n < 9000).map(([n, level]) => {
+      const o = s.osc(t, 'sine', f * n);
+      o.connect(s.gain(level)).connect(comb);
+      return o;
+    });
+    comb.connect(env);
+    s.burst(t, 0.012, { type: 'bandpass', frequency: 4200, Q: 1.5 }, 0.2 * v, env);
+    return s.held(env, [...tines, ...s.tones(t, f, [[6.27, 0.16 * v, 0.12]], env), ...s.clang(t, f, env), pins], 0.9, t);
+  },
+
+  // A string section: three players, two of them never quite with the first.
+  // A jagged shape makes the bows tremble too.
+  strings(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.2, 0.2), echo: 0.2, reverb: 0.8 });
+    const level = 0.16 * (0.4 + 0.6 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level * 0.6, t + 0.05); // so short notes speak
+    env.gain.linearRampToValueAtTime(level, t + 0.4);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.5 });
+    filter.frequency.setValueAtTime(600, t);
+    filter.frequency.setTargetAtTime(1300 + 1700 * v, t, 0.18);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    const bows = s.gain(1);
+    filter.connect(s.node('createBiquadFilter', { type: 'peaking', frequency: 480, Q: 1, gain: 3 })).connect(bows).connect(env);
+    // The first is much the loudest, or they'd cancel out as they drift.
+    const oscs = [[0, 0, 0.85], [-8, -0.7, 0.26], [7, 0.7, 0.2]].map(([cents, pan, share]) => {
+      const o = s.osc(t, 'sawtooth', f, cents);
+      o.connect(s.gain(share)).connect(s.node('createStereoPanner', { pan })).connect(filter);
+      return o;
+    });
+    const deep = Math.min(1, 0.7 * Math.log2(220 / f)); // below A3 the cellos and basses join in, or it would be too thin to play the bass part
+    if (deep > 0.05) {
+      const basses = s.osc(t, 'sine', f);
+      basses.connect(s.gain(0.5 * deep)).connect(bows);
+      oscs.push(basses);
+    }
+    s.sway(env, s.turns.breath.now, oscs[1].detune, 6);
+    s.sway(env, s.turns.breath.later, oscs[2].detune, 6);
+    const rosin = s.breeze(t);
+    const scrape = s.gain(0.4);
+    scrape.gain.setValueAtTime(0.4, t);
+    scrape.gain.setTargetAtTime(0.1, t, 0.1);
+    rosin.connect(s.node('createBiquadFilter', { type: 'bandpass', frequency: Math.min(3500, f * 5), Q: 0.8 })).connect(scrape).connect(bows);
+    s.lean(s.sway(env, s.turns.tremolo.now, bows.gain, 0), t, (x) => Math.min(0.45, 0.3 * x));
+    s.tremble(env, t, oscs);
+    return s.held(env, [...oscs, rosin], 0.7, t);
+  },
+
+  // Horns: the harder they're blown, the brighter, and pressing blows harder.
+  horns(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.3, 0.1), echo: 0.2, reverb: 0.9 });
+    const level = 0.18 * (0.35 + 0.65 * v);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + 0.07);
+    env.gain.setTargetAtTime(level * 0.8, t + 0.07, 0.3);
+    const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.8 });
+    const dark = Math.max(320, 1.6 * f);
+    filter.frequency.setValueAtTime(0.7 * dark, t);
+    filter.frequency.linearRampToValueAtTime(Math.min(7000, dark * (1 + 2.8 * v * v)), t + 0.09);
+    filter.frequency.setTargetAtTime(Math.min(5000, dark * (0.8 + 1.5 * v)), t + 0.09, 0.25);
+    s.follow(env, [[s.port.open, filter.detune]]);
+    if (s.hand) {
+      const blow = s.gain(1500);
+      blow.connect(filter.detune);
+      s.follow(env, [[s.hand.press, blow]]);
+    }
+    const oscs = [[0, 0.8], [6, 0.2]].map(([cents, share]) => {
+      const o = s.osc(t, 'sawtooth', f, cents);
+      o.detune.setValueAtTime(cents - 40, t); // lips find the note
+      o.detune.setTargetAtTime(cents, t, 0.025);
+      o.connect(s.gain(share)).connect(filter);
+      return o;
+    });
+    filter.connect(env);
+    s.tremble(env, t, oscs);
+    return s.held(env, oscs, 0.35, t);
+  },
+
+  // Harp: soft fingers near the middle of a long string.
+  harp: (s, t, f, v) => string(s, t, f, v, {
+    name: 'harp', harmonics: { 1: 1, 2: 0.5, 3: 0.3, 4: 0.12, 5: 0.1, 6: 0.04 }, level: 0.135, rest: 0.3, fade: Math.min(1.1, 200 / f + 0.25),
+    open: 4 + 5 * v, close: 1.8, dull: 0.35, finger: [0.03, { type: 'lowpass', frequency: 900 }, 0.12], release: 1.1, echo: 0.3, reverb: 0.8,
+  }),
+
+  // Lute: a plectrum near the bridge, on pairs of strings over a small body.
+  lute: (s, t, f, v) => string(s, t, f, v, {
+    name: 'lute', harmonics: { 1: 0.6, 2: 0.7, 3: 0.62, 4: 0.48, 5: 0.32, 6: 0.15, 8: 0.12, 9: 0.18, 10: 0.2, 11: 0.17, 12: 0.1 }, level: 0.12, rest: 0.25, fade: Math.min(0.45, 60 / f + 0.15),
+    open: 7 + 9 * v, close: 3, dull: 0.1, finger: [0.014, { type: 'bandpass', frequency: 3000, Q: 1 }, 0.5 * v], release: 0.35, echo: 0.5, reverb: 0.5, pair: 6, twang: 30,
+  }),
+
+  // Struck bronze: a bar when it's high, a gong that blooms when it's low. Two
+  // tones a few beats a second apart make it shimmer.
+  gong(s, t, f, v) {
+    const env = s.strip({ pan: rand(-0.5, 0.5), echo: 0.4, reverb: 0.8 });
+    const big = Math.max(0, Math.min(1, Math.log2(420 / f) / 1.5)); // 0 from G#4 up, 1 from D3 down
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(0.1 * (0.4 + 0.6 * v), t + 0.003 + 0.02 * big);
+    const ring = 1 + 2.5 * big;
+    const pair = [[0, 1], [2.2 + 1.6 * (1 - big), 0.24]].map(([apart, share]) => {
+      const o = s.osc(t, 'sine', f + apart);
+      const g = s.gain(share);
+      g.gain.setTargetAtTime(share * 0.4, t + 0.02, ring);
+      o.connect(g).connect(env);
+      return o;
+    });
+    const metal = s.tones(t, f, big > 0.5
+      ? [[1.52, 0.16, 1.6], [2.03, 0.3 * v, 2.4], [2.74, 0.22 * v, 1.4], [4.2, 0.16 * v * v, 0.7]]
+      : [[2.76, 0.32 * v, 0.8], [5.4, 0.2 * v * v, 0.3]], env);
+    s.burst(t, 0.025, { type: 'bandpass', frequency: 1200 + 1400 * (1 - big), Q: 1 }, 0.25 * v, env);
+    return s.held(env, [...pair, ...metal, ...s.clang(t, f, env)], 1.8, t);
+  },
+
   // Drum kits. General MIDI numbers: 36 kick, 37 rim, 38 snare, 42 hat, 46 open hat, 70 shaker.
   brush: (s, t, f, v, n) => drum(s, t, v, n, {
     kick: [95, 44, 0.05, 0.4, 0.42], click: 0, snare: { type: 'bandpass', frequency: 2400, Q: 0.5 }, snareLen: 0.22, snareLevel: 0.12, body: 0,
@@ -1230,6 +1670,30 @@ const INSTRUMENTS = {
   break: (s, t, f, v, n) => drum(s, t + (n === 38 ? 0.012 : n === 42 ? rand(0, 0.006) : 0), v, n, { // a little behind the beat
     kick: [150, 62, 0.035, 0.2, 0.75], click: 0.16, snare: { type: 'bandpass', frequency: 1250, Q: 0.8 }, snareLen: 0.13, snareLevel: 0.42, body: 0.32,
     rattle: [0.008, { type: 'bandpass', frequency: 3200 }, 0.3 * v], hat: { type: 'bandpass', frequency: 5200, Q: 1.1 }, hatLen: 0.05, hatLevel: 0.11, grit: 0.3 + 0.4 * v, reverb: 0.1,
+  }),
+  gated: (s, t, f, v, n) => drum(s, t, v, n, {
+    kick: [190, 52, 0.04, 0.3, 0.68], click: 0.28, snare: { type: 'bandpass', frequency: 1900, Q: 0.5 }, snareLen: 0.12, snareLevel: 0.3, body: 0.3, skin: [260, 165, 0.05, 0.2],
+    gate: [0.24, { type: 'bandpass', frequency: 1500, Q: 0.4 }, 0.13], hat: { type: 'highpass', frequency: 7500 }, hatLen: 0.05, hatLevel: 0.3, cymbal: true, reverb: 0.3,
+  }),
+  club: (s, t, f, v, n) => drum(s, t, v, n, {
+    kick: [210, 48, 0.035, 0.5, 0.68], click: 0.1, snare: { type: 'bandpass', frequency: 1300, Q: 1.1 }, snareLen: 0.2, snareLevel: 0.8, body: 0, clap: 1.4,
+    hat: { type: 'highpass', frequency: 9000 }, hatLen: 0.06, hatLevel: 0.09, reverb: 0.25,
+  }),
+  bits: (s, t, f, v, n) => drum(s, t, v, n, { // driven until its waves are nearly square
+    kick: [260, 52, 0.07, 0.24, 0.95], click: 0.05, snare: { type: 'bandpass', frequency: 1900, Q: 0.5 }, snareLen: 0.14, snareLevel: 1, body: 0.2, skin: [420, 190, 0.04, 0.06],
+    hat: { type: 'bandpass', frequency: 6000, Q: 0.8 }, hatLen: 0.04, hatLevel: 0.4, cymbal: true, grit: 0.7, reverb: 0.08,
+  }),
+  tin: (s, t, f, v, n) => drum(s, t, v, n, {
+    kick: [165, 84, 0.03, 0.2, 0.55], click: 0.1, snare: { type: 'bandpass', frequency: 2900, Q: 1.4 }, snareLen: 0.09, snareLevel: 0.3, body: 0.24, skin: [520, 430, 0.02, 0.09],
+    rattle: [0.13, { type: 'bandpass', frequency: 5200, Q: 2 }, 0.16 * v], hat: { type: 'bandpass', frequency: 6800, Q: 6 }, hatLen: 0.08, hatLevel: 0.7, cymbal: true, reverb: 0.2,
+  }),
+  grand: (s, t, f, v, n) => drum(s, t, v, n, {
+    kick: [92, 41, 0.07, 0.75, 0.68], click: 0.07, snare: { type: 'bandpass', frequency: 2000, Q: 0.4 }, snareLen: 0.36, snareLevel: 0.24, body: 0.2, skin: [260, 190, 0.02, 0.14],
+    rattle: [0.16, { type: 'highpass', frequency: 3800 }, 0.1 * v], hat: { type: 'highpass', frequency: 5500 }, hatLen: 0.16, hatLevel: 0.16, cymbal: true, reverb: 0.55,
+  }),
+  gongs: (s, t, f, v, n) => drum(s, t, v, n, {
+    kick: [135, 64, 0.04, 0.42, 0.55], click: 0.05, snare: { type: 'bandpass', frequency: 1650, Q: 9 }, snareLen: 0.3, snareLevel: 0.5, body: 0.21, skin: [470, 395, 0.09, 0.34],
+    hat: { type: 'bandpass', frequency: 6100, Q: 22 }, hatLen: 0.12, hatLevel: 0.3, reverb: 0.3,
   }),
 };
 
@@ -1275,6 +1739,35 @@ function swell(s, t, f, v, { spread, open, attack, release, level, waves }) {
   return s.held(env, [...oscs, drift], release, t);
 }
 
+// string is one plucked string, or a pair tuned close together: bright where
+// it's plucked, then darker as it rings.
+function string(s, t, f, v, { name, harmonics, level, rest, fade, open, close, dull, finger, release, echo, reverb, pair = 0, twang = 0 }) {
+  const env = s.strip({ pan: Math.max(-0.45, Math.min(0.45, Math.log2(f / 330) * 0.3)), echo, reverb });
+  const peak = level * (0.4 + 0.6 * v);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(peak, t + 0.003);
+  env.gain.setTargetAtTime(peak * rest, t + 0.006, fade);
+  const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 0.6 });
+  const [bright, dark] = [Math.min(9000, f * open), Math.max(500, Math.min(5000, f * close))];
+  filter.frequency.setValueAtTime(bright, t);
+  filter.frequency.setTargetAtTime(dark, t + 0.004, dull);
+  s.strokes(t, env, peak, peak * rest, fade, (at) => {
+    filter.frequency.setTargetAtTime(0.85 * bright, at, 0.0015);
+    filter.frequency.setTargetAtTime(dark, at + 0.008, dull);
+  });
+  s.follow(env, [[s.port.open, filter.detune]]);
+  const oscs = (pair ? [[0, 0.75], [pair, 0.25]] : [[0, 1]]).map(([cents, share]) => {
+    const o = s.wave(t, f, name, harmonics);
+    o.detune.setValueAtTime(cents + twang * v, t); // a hard pluck stretches the string
+    o.detune.setTargetAtTime(cents, t, 0.03);
+    o.connect(s.gain(share)).connect(filter);
+    return o;
+  });
+  filter.connect(env);
+  s.burst(t, ...finger, env);
+  return s.held(env, oscs, release, t);
+}
+
 function low(s, t, f, v, { attack, bite, open, release, level }) {
   const env = s.strip({ duck: true });
   s.punch(env, t, attack, level * (0.55 + 0.45 * v), 0.55 / (0.55 + 0.45 * v), 0.8);
@@ -1313,7 +1806,10 @@ function drum(s, t, v, note, k) {
     if (k.click + x) s.burst(t, 0.012, { type: 'bandpass', frequency: 2500, Q: 0.7 }, k.click + 0.1 * x, to);
     s.makeWay(t, v);
   } else if (note === 38) {
-    last = s.burst(t, shorter(k.snareLen, 0.07) * rand(0.9, 1.1), higher(k.snare, 5000), k.snareLevel * louder, to);
+    const snare = higher(k.snare, 5000);
+    if (k.clap) for (const late of [0, 0.011, 0.021]) s.burst(t + late, 0.012, snare, k.clap * louder, to); // hands never land together
+    last = s.burst(t + (k.clap ? 0.031 : 0), shorter(k.snareLen, 0.07) * rand(0.9, 1.1), snare, k.snareLevel * louder, to);
+    if (k.gate) last = s.slam(t, shorter(k.gate[0], 0.1), higher(k.gate[1], 5000), k.gate[2] * louder, to); // it ends last
     if (k.body) s.thump(t, ...(k.skin || [230, 170, 0.03, 0.12]), k.body, to);
     if (k.rattle) s.burst(t, ...k.rattle, to);
   } else if (note === 37) { // the stick on the rim

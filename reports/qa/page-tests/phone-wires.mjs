@@ -28,8 +28,8 @@ try{
  const j=await ev(`(()=>{const r=document.querySelector('.jack').getBoundingClientRect();return [r.width,r.height]})()`);ok('dots are big enough for a finger',j[0]>=44&&j[1]>=34,j.join('x'));
  await see('in','Red');await shot('bay');
  // Tap, then tap.
- await tapAt(await dot('in','Red'));ok('a tap picks up a wire',await ev(`!!document.querySelector('.loose')`));await shot('armed');
- await see('out','Echo');await tapAt(await dot('out','Echo'));ok('a tap puts it down',/^red\.\w+ -> echo/.test(await wires()),await wires());
+ await tapAt(await dot('in','Red'));ok('a tap picks up a wire',await ev(`!!document.querySelector('.loose')`));await shot('armed');const cap=()=>ev(`(()=>{const c=document.querySelector('.patch-say'),r=c.getBoundingClientRect();return [c.innerText,r.y<innerHeight&&r.bottom<=innerHeight+1&&r.y>0]})()`);let said=await cap();ok('it says so on the screen',/picked up/.test(said[0])&&said[1],said.join(' '));
+ await see('out','Echo');await tapAt(await dot('out','Echo'));ok('a tap puts it down',/^red\.\w+ -> echo/.test(await wires()),await wires());said=await cap();ok('it says what was joined, on the screen',/connected/.test(said[0])&&said[1],said.join(' '));await shot('made');await ev(`[...document.querySelectorAll('.patch-say .btn')].find(b=>b.textContent==='Undo').click()`);await sleep(400);ok('Undo there takes it back',await wires()==='',await wires());
  // Tap, scroll with a finger, tap.
  await set('');await see('in','Red');await tapAt(await dot('in','Red'));const y0=await ev('scrollY');await swipe(await at(node('in','Blue')+`.querySelector('.name')`),-90);
  ok('a swipe on a box scrolls',await ev('scrollY')>y0+30,`${y0} to ${await ev('scrollY')}`);ok('and the wire waits',await ev(`!!document.querySelector('.loose')`)&&await wires()==='');

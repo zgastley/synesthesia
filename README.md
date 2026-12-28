@@ -59,8 +59,8 @@ Tempo, key and chords are under **Music**, along with how long shapes play and w
 wait for the beat. The drum beat is at the bottom of the same box. It starts switched off, so
 pick a style, or choose **Your own…** and type a pattern.
 
-**Sound**, under the picture, has eight sets of instruments and lets you change what each color
-plays. Its **Mixer** tab is where you go when the drums eat everything. Color detection, writing
+**Sound**, under the picture, has 14 sets of instruments. Open the list, or step through them with the
+arrows while it plays. You can also change what each color plays. Its **Mixer** tab is where you go when the drums eat everything. Color detection, writing
 your own chords and MIDI are in **More settings**.
 
 ### Keys
@@ -83,7 +83,7 @@ your own chords and MIDI are in **More settings**.
 Wires connect what's in the picture to what you hear. Raise something red and the blue
 sound gets brighter, if that's what you want red to do.
 
-Drag from a dot on the left to a dot on the right. **Random** makes some up for you, and
+Drag from a dot on the left to a dot on the right. On a phone, tap one and then the other. **Random** makes some up for you, and
 **Undo** brings yours back.
 
 Each wire is also a line of text, under **</> Code**:

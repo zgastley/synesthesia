@@ -311,6 +311,18 @@ const TOUCH = matchMedia('(pointer: coarse)').matches;
 const HINT = TOUCH ? 'Tap a dot on each side to connect them, or drag between them. Tap a name to see everything it has. Tap a wire for its settings.' : 'Drag from dot to dot to connect. Drag a wire to move its nearest end, or click it for its settings. Drag a box to move it.';
 const say = (...parts) => caption.replaceChildren(...(parts.length ? parts.flatMap((p) => [p, ' ']) : [HINT]));
 
+// hold says something on a phone where it can be seen, at the bottom of the screen.
+let made = null; // the wire just made, for a few seconds
+function hold(...parts) { say(...parts); caption.classList.add('hold'); }
+function rest() {
+  caption.classList.toggle('hold', !!made);
+  if (!made) { say(); return; }
+  const link = (text, onclick) => Object.assign(tool('', onclick), { textContent: text });
+  say(made, link('Settings', () => { forget(); document.querySelector('#wires .wire-edit')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }), link('Undo', () => { forget(); document.getElementById('wires-undo').click(); }));
+}
+function forget() { clearTimeout(forget.timer); made = null; rest(); }
+function boast(text) { made = text; clearTimeout(forget.timer); forget.timer = setTimeout(() => { if (!drag) forget(); else made = null; }, 7000); }
+
 // ---- dragging ----
 
 const loose = svgEl('path', { class: 'loose' });
@@ -341,6 +353,7 @@ function grab(w, k, e) {
 function lift() { // it has really started
   drag.moved = true;
   bay.classList.add('dragging', `to-${NAMES[drag.side]}`);
+  if (drag.armed && TOUCH) hold(`${nameOf(drag.sock)} picked up. Tap a dot under ${drag.side === 'in' ? 'What you hear' : 'In the picture'}, or tap here to cancel.`);
   board.append(loose);
   const c = drag.w && cables.get(drag.w.line);
   if (c) for (const l of c.mid ? [drag.side === 'in' ? c.lengths.at(-1) : c.lengths[drag.k]] : c.lengths) l.paths.forEach((p) => p.classList.add('lifted'));
@@ -403,7 +416,11 @@ function finish() {
     else if (over.sock.key !== host.source(inputs(w)[k])) host.from(w, k, over.sock.def);
   } else if (w && !over) host.remove(w);
   else if (w && over.sock.key !== host.outText(w)) host.move(w, over.sock.def);
-  else if (!w && over) host.connect(...(side === 'in' ? [sock.def, over.sock.def] : [over.sock.def, sock.def]));
+  else if (!w && over) {
+    if (TOUCH) boast(`${nameOf(side === 'in' ? sock : over.sock)} → ${nameOf(side === 'in' ? over.sock : sock)} connected.`);
+    host.connect(...(side === 'in' ? [sock.def, over.sock.def] : [over.sock.def, sock.def]));
+    rest();
+  }
 }
 function stop() {
   clearTimeout(drag?.spring);
@@ -412,7 +429,7 @@ function stop() {
   bay.classList.remove('dragging', 'to-in', 'to-out');
   bay.querySelectorAll('.over, .lifted').forEach((e) => e.classList.remove('over', 'lifted'));
   nodes.forEach(showOpen); // close what the drag opened
-  say();
+  rest();
   if (stale) draw(list); else place();
 }
 
@@ -535,7 +552,7 @@ function draw(next) {
     if (old && host.source(old.w) === host.source(c.w)) c.at = old.at; // so it doesn't pulse for being redrawn
   }
   place();
-  say();
+  rest();
   levels(last);
   if (spot) bay.querySelector(spot)?.focus({ preventScroll: true });
 }
