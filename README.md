@@ -20,7 +20,7 @@ has its own sounds, so you don't need Ableton unless you want it.
 Give it a drawing, a photo or your camera and it plays the colors it finds. Your camera and
 photos stay on your device.
 
-**Jump to:** [Playing](#playing) · [Wires](#wires) · [Saving and sharing](#saving-and-sharing) · [Into Ableton or another DAW](#into-ableton-or-another-daw) · [Running it yourself](#running-it-yourself) · [Desktop app](#the-desktop-app) · [When it goes wrong](#when-it-goes-wrong)
+**Jump to:** [Playing](#playing) · [Wires](#wires) · [Layers](#layers) · [Saving and sharing](#saving-and-sharing) · [Into Ableton or another DAW](#into-ableton-or-another-daw) · [Running it yourself](#running-it-yourself) · [Desktop app](#the-desktop-app) · [When it goes wrong](#when-it-goes-wrong)
 
 ## Playing
 
@@ -42,9 +42,10 @@ Safari, Firefox and phones haven't been properly tested yet. If something's off,
 pick a color to repaint it. **Copy** adds another one a few beats along. **Lock shapes** keeps
 them still, so dragging anywhere pulls the line back and forth like a record.
 
-**Camera** plays whatever you hold up. Bright, solid colors in decent light work best. It will
-also play your orange wall. To stop that, click the orange square under the picture. Black, white
-and grays play too, so do the same if a shadow or a shirt gets in the way.
+**Camera** plays whatever you hold up. Bright, solid colors in decent light work best. It looks
+for color, not hands or faces, so skin mostly gets missed. It will
+also play your orange wall. To stop that, click the orange square under the picture. Black, white and
+grays play too, so do the same if a shadow or a shirt gets in the way.
 
 **Photo** plays a picture from your computer, and you can scratch that too.
 
@@ -143,6 +144,39 @@ It suggests what could come next as you type: **Enter** or **Tab** takes a sugge
 closes the list. Click a value, like the beat's, to see its choices, or press **Ctrl+Space** (or
 **Alt+Down**) and go through them with the arrow keys: each one plays, and **Escape** puts yours back.
 
+## Layers
+
+<div align="center">
+<img src="docs/layers.png" width="720" alt="Master open above three layers. Their pictures are drawn over each other, with each shape numbered by its layer">
+</div>
+
+**+ Layer** at the top puts another picture on top of the one you have, and they all play
+together in time. You can have up to eight. Each has its own canvas, camera or photo, mode, sounds
+and wires, so you can loop a drawing under your camera, or put drums under chords.
+
+A new layer starts as a copy of the open one. Click a row to open or close it. Each row has mute
+(**M**), solo (**S**), a level, a pencil to rename it and **×** to remove it. **Undo** brings a
+removed one back for 30 seconds.
+
+**Master** is the whole song. Tempo, key, chords and the drum beat live there, because every layer
+shares them. Open it to see all the layers over each other, with a number on each shape for the
+layer it's from.
+
+Master has wires too, and they can go from one layer to another. Use the layer's name for all of
+it, or add a color for just that one:
+
+```
+layer_1.height -> layer_2.loudness
+layer_2_red.appears -> chord.next
+layer_3.across -> beat.busy
+wave(8) -> layer_1.brightness
+```
+
+With more than one layer, wires to `tempo`, `chord.next` and the beat go in Master.
+
+For now a reload keeps only the layer you had open, and **Save this**, **Share** and **Code** are about
+that one too. Saving all of them together is next.
+
 ## Saving and sharing
 
 - **+ Save this** keeps a scene in your browser. Clear your browser data and it's gone.
@@ -216,6 +250,7 @@ Some things to know before a show:
 
 - Your DAW can cover the page. In Chrome the timing stays steady while it's hidden. Don't
   minimize it or let the computer sleep, since I haven't tested either.
+- Layers share the ports: red in layer 1 and red in layer 2 both go out on `red`.
 - It doesn't send MIDI clock. Set the same tempo in both. The [desktop app](#the-desktop-app) does send clock.
 - **Record** has no sound while you're using MIDI ports. Record the audio in your DAW.
 - The mixer's color sliders, Mute and Solo still work. The overall volume, Echo, Space, Wear and
@@ -294,6 +329,7 @@ make run ARGS="-replay recordings/x.jsonl"  # play back a recorded session, no c
 | Problem | Try |
 |---|---|
 | No sound | Look at the bottom of the picture, where the page says why it's quiet. Then check Mute and your system volume. If you're using MIDI ports, the sound comes from your DAW |
+| It says the computer can't keep up | It's playing fewer notes so the sound doesn't cut out. Close other programs, remove a layer, or switch off colors you don't need |
 | The camera won't start | Allow it in the browser's site settings, and close other apps using it |
 | Everything is playing at once | Switch off colors you don't need. Then raise **More settings → Detection → Smallest object** |
 | A color isn't found | More light. Then check it isn't switched off |
