@@ -2527,8 +2527,8 @@ setInterval(() => {
   if (!quiet) {
     watch.since = 0;
     if (strain.since && now - strain.since < 8000) {
-      $('quiet').textContent = master.crowd.most > FEWEST_NOTES ? 'This computer can’t keep up, so fewer notes play at once.'
-        : layers.length > 1 ? 'This computer can’t keep up with the sound. Fewer layers would help.' : 'This computer can’t keep up with the sound. Closing other programs would help.';
+      $('quiet').textContent = master.crowd.most > FEWEST_NOTES ? 'This device can’t keep up, so fewer notes play at once.'
+        : layers.length > 1 ? 'This device can’t keep up with the sound. Fewer layers would help.' : 'This device can’t keep up with the sound. Closing other apps would help.';
     } else if (now - watch.restarted > 6000) $('quiet').textContent = '';
     return;
   }

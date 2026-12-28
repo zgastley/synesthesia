@@ -180,7 +180,7 @@ function draw() {
   const crowd = !still && 'When the camera sees over 40 things at once, only the bigger ones of each color play.';
   aside('play.max_voices_per_color', crowd);
   const wide = platform.lowered();
-  aside('detection.process_width', wide && `This computer can’t keep up with that on camera, so it’s using ${wide > 640 ? 'Balanced' : 'Fast'}. `);
+  aside('detection.process_width', wide && `This device can’t keep up with that on camera, so it’s using ${wide > 640 ? 'Balanced' : 'Fast'}. `);
   if (wide) {
     const again = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Try again', onclick: (e) => { e.preventDefault(); platform.tryDetail(); } });
     document.querySelector('[data-path="detection.process_width"]').closest('label').querySelector('.why').append(again);
