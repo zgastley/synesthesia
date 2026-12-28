@@ -787,8 +787,8 @@ function closeCamera(keep) {
 
 function wakeSynth() {
   if (!synth) { // browsers only allow sound after a click
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
-    master = { in: ctx.createGain(), out: ctx.createGain() };
+    const ctx = new AudioContext({ latencyHint: 0.02 }); // seconds: enough slack for a busy moment, too little to notice
+    master = { crowd: new Crowd(), in: ctx.createGain(), out: ctx.createGain() };
     master.in.connect(master.out).connect(ctx.destination);
     master.meter = ctx.createAnalyser();
     master.out.connect(master.meter);
@@ -810,7 +810,7 @@ let master = null; // where every layer's sound comes together
 function makeSynth(layer, set, snd, ctx) {
   layer.fader = ctx.createGain();
   layer.fader.connect(master.in);
-  const s = new Synth(ctx, layer.fader);
+  const s = new Synth(ctx, layer.fader, master.crowd);
   s.out.gain.value = loudness();
   if (set) s.setRoom(snd.room, set.tempo.bpm, snd.wear);
   s.setEffects(snd.echo, snd.space);
@@ -2222,9 +2222,45 @@ function whyQuiet(level) {
   return [settings.play.mode === 'pulse' && settings.arrangement !== 'band' ? 'this scene plays when something moves.' : 'colors are in view, but no notes are playing.', false];
 }
 
+// strain is the computer failing to work the sound out in time. Then little or
+// nothing reaches the speakers while every meter here still moves, so ask the
+// browser what it lost, or see whether the sound's clock runs slow. Fewer notes
+// play until it copes, and slowly more again.
+const strain = { ctx: null, since: 0, calm: 10000 };
+function easeOff(now) {
+  const { ctx } = synth;
+  const lost = ctx.playbackStats?.underrunDuration;
+  if (strain.ctx !== ctx || ctx.state !== 'running' || document.hidden) {
+    Object.assign(strain, { ctx, at: now, clock: ctx.currentTime, lost, bad: 0, changed: now });
+    return;
+  }
+  const took = (now - strain.at) / 1000;
+  if (took < 1.2) return; // the browser counts once a second
+  const missing = took > 3 ? 0 // the page itself was held up
+    : lost === undefined ? 1 - (ctx.currentTime - strain.clock) / took : (lost - strain.lost) / took;
+  Object.assign(strain, { at: now, clock: ctx.currentTime, lost });
+  const { crowd } = master;
+  if (missing < 0.08) {
+    strain.bad = 0;
+    if (crowd.most < MOST_NOTES && now - strain.changed > strain.calm) {
+      crowd.most = Math.min(MOST_NOTES, crowd.most + 4);
+      strain.changed = now;
+    }
+    return;
+  }
+  if (++strain.bad < 2 && missing < 0.3) return; // one hiccup is only that
+  strain.bad = 0;
+  strain.since = now;
+  strain.changed = now;
+  strain.calm = Math.min(160000, strain.calm * 2); // it has shown what's too many
+  crowd.most = Math.max(FEWEST_NOTES, Math.floor(Math.min(crowd.most, crowd.notes.size) * 0.6));
+  crowd.shed(crowd.most);
+}
+
 setInterval(() => {
   if (!synth || !settings) return;
   const now = performance.now();
+  easeOff(now);
   watch.still = synth.ctx.currentTime !== watch.clock || synth.ctx.state !== 'running' ? 0 : (watch.still || 0) + Math.min(1000, now - (watch.at || now)); // a hidden page is asked less often
   watch.at = now;
   watch.clock = synth.ctx.currentTime;
@@ -2240,7 +2276,10 @@ setInterval(() => {
   const quiet = whyQuiet(level);
   if (!quiet) {
     watch.since = 0;
-    if (now - watch.restarted > 6000) $('quiet').textContent = '';
+    if (strain.since && now - strain.since < 8000) {
+      $('quiet').textContent = master.crowd.most > FEWEST_NOTES ? 'This computer can’t keep up, so fewer notes play at once.'
+        : layers.length > 1 ? 'This computer can’t keep up with the sound. Fewer layers would help.' : 'This computer can’t keep up with the sound. Closing other programs would help.';
+    } else if (now - watch.restarted > 6000) $('quiet').textContent = '';
     return;
   }
   watch.since ||= now;

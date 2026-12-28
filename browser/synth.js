@@ -10,6 +10,8 @@
 'use strict';
 
 const MAX_VOICES = 40;
+const MOST_NOTES = 64; // in all layers, with those fading out
+const FEWEST_NOTES = 8;
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 
 const ROOMS = {
@@ -184,9 +186,32 @@ const PULSES = { thin: pulse(0.125), quarter: pulse(0.25), square: pulse(0.5) };
 // A rising sawtooth through this is a pluck each time it starts over.
 const PLUCKED = Float32Array.from({ length: 1025 }, (_, i) => Math.exp(-5 * i / 1024));
 
+// Crowd is every note that can still be heard, in all layers: a note fades for
+// seconds after it's let go, and costs as much as when it was held. Past what a
+// computer can work out in time there is no sound at all, so there's a most.
+class Crowd {
+  constructor() {
+    this.notes = new Set(); // oldest first
+    this.most = MOST_NOTES;
+  }
+
+  // shed cuts notes until there are at most this many: first those that are
+  // fading anyway, then the oldest, and the beat's last.
+  shed(most) {
+    const rank = (n) => (n.fading ? 0 : n.beat ? 2 : 1);
+    const over = this.notes.size - most;
+    if (over <= 0) return;
+    for (const n of [...this.notes].sort((a, b) => rank(a) - rank(b)).slice(0, over)) {
+      this.notes.delete(n);
+      n.cut();
+    }
+  }
+}
+
 class Synth {
-  constructor(ctx = new AudioContext({ latencyHint: 'interactive' }), to = ctx.destination) {
+  constructor(ctx = new AudioContext({ latencyHint: 'interactive' }), to = ctx.destination, crowd = new Crowd()) {
     this.ctx = ctx;
+    this.sounding = crowd;
     this.voices = new Map(); // "port/channel/note" → { stop(t) }
     this.ports = new Map(); // port → what wires do to it
     this.looks = new Map(); // object → its shape: { edge, ripple, spiky, tall }
@@ -202,6 +227,10 @@ class Synth {
 
     const node = (make, set = {}) => {
       const n = ctx[make]();
+      // Working these out anew for each of 48,000 samples a second is most of
+      // what a note costs, and 375 times sounds the same.
+      if (make === 'createOscillator' || make === 'createBiquadFilter') n.detune.automationRate = 'k-rate';
+      if (make === 'createBiquadFilter') for (const p of [n.frequency, n.Q, n.gain]) p.automationRate = 'k-rate';
       for (const [k, v] of Object.entries(set)) {
         if (n[k] instanceof AudioParam) n[k].value = v;
         else n[k] = v;
@@ -527,6 +556,7 @@ class Synth {
       if (this.voices.size >= MAX_VOICES) this.stop(this.voices.keys().next().value, t);
       const play = INSTRUMENTS[sound];
       if (!play) return;
+      this.sounding.shed(this.sounding.most - 1);
       this.port = this.portOf(port);
       this.dressed = null;
       this.look = this.looks.get(object);
@@ -551,7 +581,9 @@ class Synth {
   }
 
   stop(key, t = this.ctx.currentTime) {
-    this.voices.get(key)?.stop(t);
+    const v = this.voices.get(key);
+    v?.stop(t);
+    if (v?.dressed?.note) v.dressed.note.fading = true;
     if (this.voices.delete(key)) this.makeRoom();
   }
 
@@ -599,6 +631,16 @@ class Synth {
     place.connect(this.port.meter);
     if (echo) place.connect(this.node('createGain', { gain: echo * this.kit.echo })).connect(this.echoIn);
     if (reverb) place.connect(this.node('createGain', { gain: reverb * this.kit.reverb })).connect(this.reverbIn);
+    const { sounding } = this;
+    const note = this.dressed.note = { beat: this.port === this.ports.get(this.beatPort), fading: false, cut: () => {
+      for (const [key, v] of this.voices) if (v.dressed?.note === note) this.voices.delete(key);
+      loud.gain.cancelScheduledValues(this.ctx.currentTime);
+      loud.gain.setTargetAtTime(0, this.ctx.currentTime, 0.008);
+      setTimeout(() => place.disconnect(), 80); // what leads nowhere isn't worked out
+    } };
+    sounding.notes.add(note);
+    const before = env.letGo;
+    env.letGo = () => { before(); sounding.notes.delete(note); };
     return env;
   }
 
