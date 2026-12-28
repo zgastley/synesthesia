@@ -300,7 +300,9 @@ class Synth {
 
   // close ends it for good, leaving the audio context to the others.
   close() {
+    this.closed = true;
     this.silence();
+    for (const w of [this.scratch, this.glitcher]) w?.port.postMessage('end');
     this.meter.disconnect();
     for (const s of this.always) s.stop();
     for (const c of this.touches.values()) { c.bend.stop(); c.press.stop(); }
@@ -311,6 +313,7 @@ class Synth {
   // speakers. Without it everything else still plays.
   async loadScratch() {
     await this.ctx.audioWorklet.addModule('scratch.js');
+    if (this.closed) return;
     const node = new AudioWorkletNode(this.ctx, 'scratch', { outputChannelCount: [2] });
     this.limiter.disconnect(this.out);
     this.limiter.connect(node).connect(this.out);
@@ -320,6 +323,7 @@ class Synth {
   // loadGlitch puts the glitches (glitch.js) on the beat, and only there.
   async loadGlitch() {
     await this.ctx.audioWorklet.addModule('glitch.js');
+    if (this.closed) return;
     const node = new AudioWorkletNode(this.ctx, 'glitch', { outputChannelCount: [2] });
     this.drums.disconnect(this.drumsOut);
     this.drums.connect(node).connect(this.drumsOut);

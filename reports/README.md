@@ -97,6 +97,7 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `camera-start.mjs` measures real sound while a camera is slow, blocked, stops or never comes, and after the sound restarts (PART=2 for several layers, DARK=1 with a black camera picture)
 - `rows.mjs` uses the layers' rows with a real mouse, keys and a finger: renaming, removing and Undo, focus
 - `typed-and-gone.mjs` types code and opens another layer at once, and checks what a layer and Master offer
+- `layers-session.mjs` checks that removed layers leave nothing running and stopping is silent (PART=2: scenes, links, reloads and MIDI with layers)
 - `layers-camera.mjs` plays a camera layer over a drawn one: it needs `cam.mjpeg` in WORK
 - `two-windows.mjs` saves scenes from two windows and checks that none is lost
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

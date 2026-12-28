@@ -83,12 +83,12 @@ const handlers = {
     const back = m.layer !== front.id && everyone().find((l) => l.id === m.layer);
     if (m.layer !== front.id && !back) return; // it's been removed
     if (back) {
-      if (sound.output === 'midi') sendMidi(m);
+      if (sound.output === 'midi') sendMidi(m, back);
       else if (back.synth) {
         back.synth.root = back.settings.arrangement === 'band' ? 0 : back.settings.harmony.root;
         back.synth.midi(m.port, soundFor(m.port, back), m.status, m.a, m.b, m.object);
       }
-    } else if (sound.output === 'midi') sendMidi(m);
+    } else if (sound.output === 'midi') sendMidi(m, front);
     else if (synth && settings) {
       synth.root = settings.arrangement === 'band' ? 0 : settings.harmony.root;
       synth.midi(m.port, soundFor(m.port), m.status, m.a, m.b, m.object);
@@ -186,13 +186,29 @@ const cameraNote = (text) => worker.postMessage({ type: 'cameraNote', text });
 function took(res, method, on) {
   if (on !== front) { on.settings = res; return shown(); }
   settings = res;
-  if (method !== 'GET') store.set(SETTINGS_KEY, JSON.stringify(res));
+  if (method !== 'GET') keepSettings();
   synth?.setRoom(sound.room, settings.tempo.bpm, sound.wear);
   shareSong();
   renderSounds();
   if (method !== 'GET') { window.desk?.draw(); window.scenes?.draw(); showTools(); }
   return shown();
 }
+
+// alone is the open layer's settings as they'd be without the others, with what
+// Master has for it. That's what's kept, saved and shared. If it has no part in
+// the beat, tempo or chords, another layer's part is better than none.
+function alone(strict) {
+  if (!song) return settings;
+  const only = (l) => fromSong(l, layers.filter((x) => x !== l).reduce((text, x) => without(x, text), song.wires));
+  const names = (set) => set.colors.map((c) => c.name).join();
+  let wires = only(front);
+  if (!strict && !splitWires(wires)[1]) {
+    const other = layers.filter((l) => l !== front && names(l.settings) === names(settings)).map((l) => splitWires(only(l))[1]).find(Boolean);
+    wires = [wires, other].filter(Boolean).join('\n');
+  }
+  return { ...settings, wires: [settings.wires, wires].filter((t) => t?.trim()).join('\n') };
+}
+const keepSettings = () => store.set(SETTINGS_KEY, JSON.stringify(alone()));
 
 window.platform = {
   async api(method, url, body) {
@@ -202,6 +218,7 @@ window.platform = {
       if (url === '/api/settings' && method === 'PATCH' && body.wires !== undefined) {
         const { wires, ...rest } = body;
         song.wires = (await askSong('PATCH', url, { wires })).wires;
+        keepSettings();
         await songColors();
         if (!Object.keys(rest).length) { window.layers?.draw(); return shown(); }
         body = rest;
@@ -233,6 +250,11 @@ window.platform = {
     return settings.colors.map((c) => c.name).filter((name) => now - lastSeen.get(name) < (deck.on ? 66000 / deck.bpm * deck.beats : 5000)); // with a line, once across
   },
   state: () => ({ settings, sound, scan: sound.scan }),
+  wiresAlone: (strict) => alone(strict).wires,
+  // ofSong is the rest of it.
+  ofSong: (text) => (layers.length > 1 ? splitWires(text)[1] : ''),
+  // ofLayer is a text's wires that a layer can have: with several, not the song's.
+  ofLayer: (text) => (layers.length > 1 ? splitWires(text)[0] : text),
   shown: () => shown(), // as state's, but with Master's wires while it's open
   status: () => status,
   rooms: Object.keys(ROOMS),
@@ -840,6 +862,7 @@ function wakeLayer(l) {
   l.synth.tempo = deck.bpm;
   setLevelsOf(l.synth, l.settings, l.sound);
 }
+const hushed = (l) => l.muted || (!l.solo && layers.some((x) => x.solo));
 function mixLayers() {
   if (!synth) return;
   if (layers.length > 1 && !master.limiter) { // together they can be too much
@@ -848,10 +871,12 @@ function mixLayers() {
     // It makes up for what it takes away, so take that back.
     master.in.connect(master.limiter).connect(new GainNode(synth.ctx, { gain: 0.7 })).connect(master.out);
   }
-  const solo1 = layers.some((l) => l.solo);
-  for (const l of everyone()) l.fader?.gain.setTargetAtTime(l.muted || (solo1 && !l.solo) ? 0 : l.level ** 2, synth.ctx.currentTime, 0.02);
+  // Stopped, those behind don't hiss either.
+  const resting = (l) => paused && layers.length > 1 && l !== front;
+  for (const l of everyone()) l.fader?.gain.setTargetAtTime(hushed(l) || resting(l) ? 0 : l.level ** 2, synth.ctx.currentTime, resting(l) ? 0.15 : 0.02);
+  if (midi) for (const [key, h] of held) if (hushed(h.layer)) letGo(key);
 }
-const playLayers = () => worker.postMessage({ type: 'play', on: !paused, beat: deck.on ? deck.head * deck.beats : 0, beats: deck.on ? deck.beats : 0 });
+const playLayers = () => { mixLayers(); worker.postMessage({ type: 'play', on: !paused, beat: deck.on ? deck.head * deck.beats : 0, beats: deck.on ? deck.beats : 0 }); };
 // shareSong gives the others what the whole song has in common, as the worker has.
 function shareSong() {
   songColors();
@@ -904,10 +929,18 @@ const words = (text, fn) => text.split('\n').map((line) => {
   const arrow = wire.indexOf('->');
   return wire.replace(/(?<![.\p{L}\p{N}_])[\p{L}\p{N}_]+(?=\s*[.,)])/gu, (w, i) => (/^\d+$/.test(w) ? w : fn(w.toLowerCase(), arrow >= 0 && i > arrow) ?? w)) + (at < 0 ? '' : line.slice(at));
 }).join('\n');
-// without is Master's wires less those about a layer.
+// without is Master's wires less those about a layer, with the notes right above them.
 function without(l, text) {
   const its = token(l.name);
-  return text.split('\n').filter((line) => { let yes = false; words(line, (w) => { if (w === its || w.startsWith(`${its}_`)) yes = true; return null; }); return !yes; }).join('\n');
+  const [left, notes] = [[], []];
+  for (const line of text.split('\n')) {
+    if (/^\s*#/.test(line)) { notes.push(line); continue; }
+    let yes = false;
+    words(line, (w) => { if (w === its || w.startsWith(`${its}_`)) yes = true; return null; });
+    if (!yes) left.push(...notes, line);
+    notes.length = 0;
+  }
+  return [...left, ...notes].join('\n');
 }
 // toSong is a layer's wires as Master would write them, and fromSong the other way.
 const toSong = (l, text) => words(text, (w) => (['any', 'all'].includes(w) ? token(l.name) : settings.colors.some((c) => token(c.name) === w) ? token(named(l, w)) : null));
@@ -972,6 +1005,7 @@ async function toFront(next) {
   if (camera) closeCamera(true);
   const [line, front0] = [front.beats, front];
   front = next;
+  mixLayers();
   worker.postMessage({ type: 'front', id: next.id, beats: line });
   Object.assign(sound, structuredClone(next.sound));
   ({ synth, settings, shapes, solo1: solo } = next);
@@ -997,7 +1031,7 @@ async function toFront(next) {
   worker.postMessage({ type: 'peek', at: -1 });
   deck.show();
   run();
-  store.set(SETTINGS_KEY, JSON.stringify(settings));
+  keepSettings();
   saveSound();
   renderSounds();
   showTools();
@@ -1013,6 +1047,7 @@ async function toFront(next) {
 
 // addLayer makes a layer, a copy of the open one, or puts back one that was removed.
 let removed = null; // the last one, for Undo
+let forgetting; // when it goes for good
 async function addLayer(back) {
   if (layers.length >= MOST_LAYERS) return;
   await window.panel.flush();
@@ -1134,6 +1169,7 @@ window.platform.layers = {
     worker.postMessage({ type: 'drop', id });
     l.synth?.close();
     l.fader?.disconnect();
+    l.synth = l.fader = null; // it's kept for Undo, but not its sound
     if (layers.length === 1) { // it's all one again
       await openSong(false);
       const back = fromSong(front, song.wires);
@@ -1148,10 +1184,10 @@ window.platform.layers = {
     if (photo && !cameraBehind()) stopCamera();
     mixLayers();
     window.layers?.draw();
-    const it = removed;
-    setTimeout(() => { if (removed === it) { removed = null; window.layers?.draw(); } }, 30000);
+    clearTimeout(forgetting);
+    forgetting = setTimeout(() => { removed = null; window.layers?.draw(); }, 30000);
   })),
-  set(id, what) { Object.assign(layers.find((l) => l.id === id), what); mixLayers(); window.layers?.draw(); },
+  set(id, what) { Object.assign(layers.find((l) => l.id === id), what); mixLayers(); if (sound.output === 'midi' && ('muted' in what || 'solo' in what)) worker.postMessage({ type: 'again' }); window.layers?.draw(); },
   volume: (v) => { if (v !== undefined) { sound.volume = v; saveSound(); renderMute(); mix(); } return sound.volume; },
   paused: () => paused,
 };
@@ -2436,19 +2472,33 @@ function midiPort(name) {
   return ports.find((p) => p.name === name) || ports.find((p) => p.name.toLowerCase().includes(low));
 }
 
-function sendMidi({ port, status, a, b }) {
+const held = new Map(); // notes on at the ports, by layer, port and note
+function letGo(key) {
+  const h = held.get(key);
+  held.delete(key);
+  if (![...held.values()].some((x) => x.out === h.out && x.status === h.status && x.a === h.a)) h.out.send([h.status & 0x0f | 0x80, h.a, 0]);
+}
+function sendMidi({ port, status, a, b }, l) {
+  const [set, snd, solos] = l === front ? [settings, sound, solo] : [l.settings, l.sound, l.solo1 || []];
   const out = midi && midiPort(port);
   if (!out) {
     if (midi && !missing.has(port)) { missing.add(port); midiNote(); }
     return;
   }
-  if ((status & 0xf0) === 0x90 && (sound.muted || (solo.length && !solo.includes(colorOf(port))))) return;
-  if (status === 0xb0 && a === 20 && port === settings.beat.port) return; // glitches are the built-in sound's
-  if ((status & 0xf0) === 0x90 && b) { // the beat's level is in its notes already
-    b = Math.min(127, Math.round(b * (port === settings.beat.port ? 1 : sound.levels[colorOf(port)] ?? 1)));
-    if (!b) return;
+  const kind = status & 0xf0;
+  const key = `${l.id}/${port}/${status & 0x0f}/${a}`;
+  if (kind === 0x80 || (kind === 0x90 && !b)) { // another layer may be playing the same one
+    if (held.has(key)) letGo(key);
+    return;
   }
-  out.send((status & 0xf0) === 0xd0 ? [status, a] : [status, a, b]);
+  if (kind === 0x90 && (sound.muted || hushed(l) || (solos.length && !solos.includes(colorOf(port, set))))) return;
+  if (status === 0xb0 && a === 20 && port === set.beat.port) return; // glitches are the built-in sound's
+  if (kind === 0x90) { // the beat's level is in its notes already
+    b = Math.min(127, Math.round(b * l.level * (port === set.beat.port ? 1 : snd.levels?.[colorOf(port, set)] ?? 1)));
+    if (!b) return;
+    held.set(key, { out, status, a, layer: l });
+  }
+  out.send(kind === 0xd0 ? [status, a] : [status, a, b]);
 }
 
 function midiNote(text) {
@@ -2458,8 +2508,10 @@ function midiNote(text) {
 }
 
 async function setOutput(output) {
+  worker.postMessage({ type: 'again' });
   await ask('POST', '/api/panic').catch(() => {}); // end notes where they started
-  synth?.silence();
+  for (const key of held.keys()) letGo(key);
+  for (const l of [{ synth }, ...everyone()]) l.synth?.silence();
   sound.output = output;
   midiNote();
   if (output === 'midi' && !midi) {
@@ -2477,6 +2529,7 @@ async function setOutput(output) {
   $('output').value = sound.output;
   if (settings) renderSounds();
   saveSound();
+  worker.postMessage({ type: 'again' });
   await ask('POST', '/api/panic').catch(() => {}); // it has to hear what the wires are doing
 }
 $('output').onchange = (e) => setOutput(e.target.value);
@@ -2490,8 +2543,9 @@ $('settings-file').onchange = async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    const was = JSON.stringify(settings);
-    await window.platform.api('PUT', '/api/settings', JSON.parse(await file.text()));
+    const was = JSON.stringify(alone());
+    const next = await ask('PUT', '/api/settings', JSON.parse(await file.text()));
+    store.set(SETTINGS_KEY, JSON.stringify(next));
     store.set(BEFORE_FILE, was);
     location.reload(); // the panel reads the new settings from the start
   } catch (err) {
@@ -2514,7 +2568,7 @@ function offerBack() {
 }
 $('save-settings').onclick = () => {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' }));
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(alone(), null, 2)], { type: 'application/json' }));
   link.download = 'chromesthesia.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);

@@ -17,6 +17,7 @@ class Glitch extends AudioWorkletProcessor {
     // { kind, at, step, steps }: a kind below, when it starts, how long a
     // sixteenth is in seconds, and how many it lasts.
     this.port.onmessage = ({ data }) => {
+      if (data === 'end') { this.ended = true; return; }
       const step = Math.max(64, Math.round(data.step * sampleRate));
       const late = Math.max(0, Math.min(sampleRate / 10, Math.round((currentTime - data.at) * sampleRate)));
       this.fx = { kind: data.kind, start: this.now - late, step, len: Math.min(step * data.steps, sampleRate * 3) };
@@ -67,7 +68,7 @@ class Glitch extends AudioWorkletProcessor {
         output[c][i] = this.fx ? live + (this.wrong(c & 1, e, live) - live) * Math.max(0, this.wet) : live;
       }
     }
-    return true;
+    return !this.ended; // as in scratch.js
   }
 }
 registerProcessor('glitch', Glitch);

@@ -162,7 +162,8 @@ function capture() {
 }
 // The player's own scenes keep the drawing too, when there is one.
 // Notes written in the code go with them.
-const withDrawing = () => ({ ...capture(), ...(platform.drawing() && { drawing: structuredClone(platform.drawing()) }), ...(window.sheet.notes() && { notes: window.sheet.notes() }) });
+const complete = () => { const c = capture(); c.settings.wires = platform.wiresAlone(); return c; }; // with what's in Master for it
+const withDrawing = () => ({ ...complete(), ...(platform.drawing() && { drawing: structuredClone(platform.drawing()) }), ...(window.sheet.notes() && { notes: window.sheet.notes() }) });
 const renoted = () => !!mine[active.slice(5)] && active.startsWith('mine:') && !window.sheet.sameNotes(mine[active.slice(5)].notes || '');
 let activeDrawing = ''; // and its drawing, if it keeps one
 const settle = () => {
@@ -200,7 +201,7 @@ async function apply(scene, name, song = name, link = false) {
   const again = !link && name === active && same() && !redrawn;
   const from = { scene: { ...capture(), ...((scene.drawing || link) && { drawing: structuredClone(shapes) }) }, notes: window.sheet.notes(), name: active, song: was, shown: !!platform.drawing(), activeKey, activeDrawing, stock, stockBeat, last };
   if (link && !guest) {
-    guest = from;
+    guest = { ...from, scene: { ...from.scene, settings: complete().settings }, layer: platform.layers.front().id };
     befores = [];
     try { localStorage.setItem(GUEST_KEY, JSON.stringify(guest)); } catch { platform.notKept(); }
   } else if (!again) befores = [...befores.slice(-29), from];
@@ -229,6 +230,10 @@ async function goBack() {
 async function goHome() {
   const b = guest;
   forgetGuest();
+  if (b && b.layer !== platform.layers.front().id) { // it was another layer's
+    if (platform.layers.list().some((l) => l.id === b.layer)) await platform.layers.select(b.layer);
+    else await platform.layers.add();
+  }
   befores = [];
   if (b) await restore(b);
 }
@@ -314,6 +319,7 @@ async function begin() {
     guest = parsed(localStorage.getItem(GUEST_KEY));
   } catch { /* none kept */ }
   if (!guest?.scene?.settings) guest = null;
+  if (guest) guest.layer = platform.layers.front().id; // the only one there is yet
   if (now?.gone?.scene?.settings) gone = now.gone;
   if (PARTS.every((p) => JSON.stringify(settings[p]) === JSON.stringify(fresh[p]))) {
     active = 'eg:Moonrise';
@@ -411,7 +417,13 @@ function draw() {
     say(`Your ${kept.what} stayed${kept.what === 'wires' ? ', because Keep is on' : ''}.`);
     tools.push(chip(`Use ${own ? `the ones in “${own}”` : `${active.replace('eg:', '')}’s`} instead`, null, 'Undo brings yours back', () => pick(active, true)));
   }
-  if (own && changed) tools.push(chip(`Update “${own}”`, null, '', () => { mine[own] = { ...(mine[own].drawing && { drawing: mine[own].drawing }), ...withDrawing() }; keep(); settle(); draw(); }));
+  if (own && changed) tools.push(chip(`Update “${own}”`, null, '', () => {
+    const next = { ...(mine[own].drawing && { drawing: mine[own].drawing }), ...withDrawing() };
+    // Its wires for the whole song stayed out of this layer, so they aren't gone.
+    const its = platform.wiresAlone(true);
+    if (!platform.ofSong(its)) next.settings.wires = [its, platform.ofSong(mine[own].settings.wires || '')].filter(Boolean).join('\n');
+    mine[own] = next;
+    keep(); settle(); draw(); }));
   if (own && mine[own].drawing && !platform.drawing()) tools.push(chip('Open its drawing', null, 'Go to the canvas', () => { platform.openDrawing(mine[own].drawing, active); settle(); draw(); }));
   if (befores.length) tools.push(chip('Undo', null, 'Back to how it was before the last scene', goBack));
   if (gone) tools.push(chip(`Bring back “${gone.name}”`, null, 'The scene you deleted', bringBack));
@@ -568,7 +580,7 @@ async function open() {
     const settings = {};
     for (const p of PARTS) if (p in got.settings) settings[p] = got.settings[p];
     if (typeof settings.wires !== 'string') throw new Error('no wires');
-    const { errors } = await platform.api('POST', '/api/wires', { code: settings.wires });
+    const { errors } = await platform.api('POST', '/api/wires', { code: platform.ofLayer(settings.wires) });
     if (errors.length) throw new Error('bad wires');
     const colors = Object.fromEntries(Object.entries(got.colors || {}).filter(([, v]) => typeof v === 'string'));
     await apply({ settings, room: got.room, colors, kit: got.kit, boxes: got.boxes, levels: got.levels, scan: got.scan, cameraScan: got.cameraScan, echo: got.echo, space: got.space, wear: got.wear, shape: got.shape, lock: got.lock, off: got.off, drawing: got.drawing, notes: got.notes }, '', '', true);

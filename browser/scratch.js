@@ -21,6 +21,7 @@ class Scratch extends AudioWorkletProcessor {
     this.back = 0; // how far behind the newest sound the needle is, in samples
     this.rate = this.mix = this.hiss = 0;
     this.port.onmessage = ({ data }) => {
+      if (data === 'end') this.ended = true;
       if (data === 'grab' && !this.held) this.back = 0;
       this.held = data === 'grab';
     };
@@ -58,7 +59,7 @@ class Scratch extends AudioWorkletProcessor {
         this.filled = Math.min(this.size, this.filled + 1);
       }
     }
-    return true;
+    return !this.ended; // else it would run for as long as the page is open
   }
 }
 registerProcessor('scratch', Scratch);
