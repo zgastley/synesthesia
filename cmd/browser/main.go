@@ -26,6 +26,7 @@
 //	chroma.add(id)                    a new layer: a copy of the one in front
 //	chroma.front(id, beats)           bring a layer to the front, for everything above;
 //	                                  the one there goes on by itself, its line crossing in beats (0 = no line)
+//	chroma.rest(on, beat)             the music stops, to go on from beat (below 0 = here), or goes on
 //	chroma.play(on, beat, beats)      start or stop the layers behind, from beat of a line that takes beats
 //	chroma.step(id)                   play what a layer behind has just crossed
 //	chroma.drop(id)                   remove a layer
@@ -515,6 +516,14 @@ func main() {
 		"again": js.FuncOf(func(js.Value, []js.Value) any {
 			for _, l := range all.everyone() {
 				l.eng.Reset()
+			}
+			return nil
+		}),
+		"rest": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if v[0].Truthy() {
+				a.eng.Clock.Rest(time.Now(), v[1].Float())
+			} else {
+				a.eng.Clock.Wake(time.Now())
 			}
 			return nil
 		}),

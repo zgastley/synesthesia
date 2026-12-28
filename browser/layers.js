@@ -13,8 +13,44 @@ const [above, below] = ['above', 'below'].map((id) => make('section', { id: `lay
 above.setAttribute('aria-label', 'Layers');
 document.querySelector('.browser header').after(above);
 document.querySelector('.browser main').after(below);
-const add = make('button', { type: 'button', id: 'layer-add', className: 'btn', textContent: '+ Layer', title: 'Play another picture along with this one. It starts as a copy', onclick: async () => { await layers.add(); fold(false); } });
+const add = make('button', { type: 'button', id: 'layer-add', className: 'btn', textContent: '+ Layer', title: 'Play another picture along with this one' });
 $('code-open').before(add);
+
+// The menu under it: a layer to add, or an example with several.
+const menu = make('div', { id: 'layer-menu', popover: 'auto' });
+menu.setAttribute('aria-label', 'Add a layer');
+add.popoverTargetElement = menu;
+const choice = (name, about, fn) => make('button', { type: 'button', onclick: async () => { menu.hidePopover(); await fn(); fold(false); } }, make('b', { textContent: name }), make('span', { textContent: about }));
+const blank = choice('Blank layer', 'An empty canvas to draw on, or for a photo or your camera.', () => window.scenes.addBlank());
+const copy = choice('Copy', '', () => layers.add());
+blank.id = 'layer-blank';
+copy.id = 'layer-copy';
+// The examples have a page of their own in it.
+const turn = (on) => { first.hidden = on; second.hidden = !on; menu.scrollTop = 0; (on ? back : more).focus(); };
+const more = make('button', { type: 'button', id: 'layer-more', onclick: () => turn(true) }, make('b', { textContent: 'Layer examples ›' }), make('span', { textContent: 'Several pictures at once, wired to each other.' }));
+const back = make('button', { type: 'button', onclick: () => turn(false) }, make('b', { textContent: '‹ Layer examples' }), make('span', { textContent: 'These replace all your layers. Undo brings them back.' }));
+back.setAttribute('aria-label', 'Back');
+const [first, second] = [make('div', {}, blank, copy, more), make('div', { hidden: true }, back)];
+menu.append(first, second);
+document.body.append(menu);
+function drawMenu() {
+  const all = layers.list();
+  const full = all.length >= layers.most;
+  blank.disabled = copy.disabled = full;
+  copy.firstChild.textContent = all.length > 1 ? `Copy of ${layers.front().name}` : 'Copy of this';
+  copy.lastChild.textContent = full ? `${layers.most} layers is the most there can be.` : 'Its picture, sound and wires, to change from there.';
+  if (window.scenes?.stacks && second.children.length === 1) second.append(...window.scenes.stacks().map((s) => choice(s.name, `${s.length} layers. ${s.about}`, s.pick)));
+}
+menu.addEventListener('beforetoggle', (e) => {
+  if (e.newState !== 'open') return;
+  drawMenu();
+  first.hidden = false;
+  second.hidden = true;
+  const r = add.getBoundingClientRect();
+  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - Math.min(380, innerWidth - 16) - 8))}px`;
+  menu.style.maxHeight = `${innerHeight - r.bottom - 16}px`;
+});
 
 const toggle = (l, key, text, title) => {
   const b = make('button', { type: 'button', className: 'btn', textContent: text, title, onclick: () => layers.set(l.id, { [key]: !l[key] }) });
@@ -36,6 +72,28 @@ async function fold(on) {
   folded = on;
   if (on) { await layers.openSong(false); scrollTo(0, 0); }
   draw();
+}
+
+// badge shows a layer's mode at a glance: how its notes go, drawn small.
+const SHAPES = {
+  Drift: 'M1 8c3-6 5-6 8 0s5 6 8 0 4-5 6-3',
+  Band: 'M2 4h9M7 8h13M4 12h7M14 12h8M14 4h6',
+  Pulse: 'M1 12h3V4h4v8h4V4h4v8h4V4h3',
+  Pluck: 'M2 13V2c1 7 4 10 9 11M13 13V5c1 5 4 7 9 8',
+  Chords: 'M2 4h20M2 8h20M2 12h20',
+  Drums: 'M3 13V3M8 13V9M13 13V6M18 13V9M22 13V3',
+};
+function badge(mode) {
+  const e = make('span', { className: 'layer-mode', textContent: mode || 'Own mix', title: mode ? `Mode: ${mode}` : 'Your own mix' });
+  if (!Object.hasOwn(SHAPES, mode)) return e;
+  const NS = 'http://www.w3.org/2000/svg';
+  const [svg, path] = ['svg', 'path'].map((t) => document.createElementNS(NS, t));
+  svg.setAttribute('viewBox', '0 0 24 16');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', SHAPES[mode]);
+  svg.append(path);
+  e.prepend(svg);
+  return e;
 }
 
 const thumbs = new Map(); // id → its small picture
@@ -60,8 +118,8 @@ function row(l) {
   const room = l === layers.front() ? state().sound.room : l.sound.room;
   const front = l === layers.front();
   const wires = ((front ? state().settings : l.settings).wires || '').split('\n').filter((x) => x.split('#')[0].includes('->')).length;
-  const about = [window.scenes?.label(front ? null : l.scenes), room, wires && `${wires} wire${wires > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
-  const name = make('button', { type: 'button', className: 'layer-name', title: `${open ? 'Close' : 'Open'} ${l.name}`, onclick: async () => { if (open) { fold(true); return; } await (l === layers.front() ? layers.openSong(false) : layers.select(l.id)); fold(false); } }, make('i', { textContent: open ? '▾' : '▸' }), make('i', { textContent: l.id }), pic, naming === l.id ? '' : make('b', { textContent: l.name }), make('span', { textContent: l !== layers.front() && l.from === 'camera' ? (layers.cameraOn() ? `${about} · camera on` : 'Camera is off until you open this layer') : about }));
+  const about = [window.scenes?.playing(front ? null : l.scenes), room, wires && `${wires} wire${wires > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const name = make('button', { type: 'button', className: 'layer-name', title: `${open ? 'Close' : 'Open'} ${l.name}`, onclick: async () => { if (open) { fold(true); return; } await (l === layers.front() ? layers.openSong(false) : layers.select(l.id)); fold(false); } }, make('i', { textContent: open ? '▾' : '▸' }), make('i', { textContent: l.id }), pic, naming === l.id ? '' : make('b', { textContent: l.name }), badge(window.scenes?.label(front ? null : l.scenes)), make('span', { textContent: l !== layers.front() && l.from === 'camera' ? (layers.cameraOn() ? `${about} · camera on` : 'Camera is off until you open this layer') : about }));
   name.setAttribute('aria-expanded', open);
   const level = slider(l.level, `${l.name} level`, (v) => { l.level = v; layers.set(l.id, {}); });
   name.dataset.key = 'open';
@@ -122,7 +180,7 @@ function draw() {
   below.hidden = !many;
   above.hidden = !many && !back;
   if (!many && !held) { above.replaceChildren(...(back ? [undo] : [])); below.replaceChildren(); }
-  add.disabled = all.length >= layers.most;
+  drawMenu();
   if (!many || held || (naming && document.activeElement?.matches('.layer-rename'))) return;
   const at0 = document.activeElement?.closest?.('.layer') && [document.activeElement.closest('.layer').dataset.layer, document.activeElement.dataset.key, document.activeElement];
   const s = state().settings;

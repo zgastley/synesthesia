@@ -22,7 +22,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  const press=async(q,ms=500)=>{const p=Array.isArray(q)?q:await at(q);await mouse('mousePressed',p);await sleep(60);await mouse('mouseReleased',p);await sleep(ms);return p};
  const key=async(k,code=k,vk=0,text)=>{await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:k,code,windowsVirtualKeyCode:vk,...(text?{text}:{})});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:k,code,windowsVirtualKeyCode:vk});await sleep(400)};
  const R=(id,k)=>`document.querySelector('[data-layer="${id}"] [data-key="${k}"]')`,names=()=>ev('L.list().map(l=>l.name)'),focus=()=>ev(`(()=>{const e=document.activeElement;return e.closest('.layer')?.dataset.layer+' '+e.dataset.key})()`);
- await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Street').click()`);await sleep(1500);await click('#layer-add',1500);await click('#layer-add',1500);
+ await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Street').click()`);await sleep(1500);await click('#layer-copy',1500);await click('#layer-copy',1500);
 
  const N=id=>`document.querySelector('[data-node="${id}"]')`,seen=()=>ev(`[...document.querySelectorAll('.patch-side.in .node')].filter(n=>n.offsetWidth).map(n=>n.querySelector('.name').textContent)`),sw=()=>ev('L.song().wires');
  const put=w=>ev(`platform.api('PATCH','/api/settings',{wires:${JSON.stringify(w)}}).then(r=>panel.use(r))`).then(()=>sleep(500));

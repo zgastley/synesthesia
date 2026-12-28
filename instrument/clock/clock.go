@@ -35,6 +35,11 @@ type Clock struct {
 	lastTick time.Time // arrival time of the last pulse
 	tickSec  float64   // smoothed seconds per pulse
 	held     bool      // stopped by an explicit Stop; pulses only update tempo
+
+	// While the music rests, the beat it goes on from. The timeline keeps
+	// running under it, for what's played by hand meanwhile.
+	resting bool
+	rest    float64
 }
 
 // New returns a running leader clock at beat 0 at now.
@@ -129,6 +134,40 @@ func (c *Clock) Align(t time.Time, beat, bar float64) {
 		return // nobody hears that, and a jump might be
 	}
 	c.anchorBeat, c.anchorT = now+off, t
+}
+
+// Rest says the music has stopped at t. It goes on from there with Wake, or
+// from beat if that isn't below 0.
+func (c *Clock) Rest(t time.Time, beat float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if beat >= 0 {
+		c.rest = beat
+	} else if !c.resting {
+		c.rest = c.beatLocked(t)
+	}
+	c.resting = true
+}
+
+// Wake puts a leading clock back at the beat it rested at.
+func (c *Clock) Wake(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.resting && !c.following {
+		c.anchorBeat, c.anchorT = c.rest, t
+	}
+	c.resting = false
+}
+
+// Shown is the time to show the music's place for: now, or when it rested.
+func (c *Clock) Shown(now time.Time) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.resting || c.following || c.bpm <= 0 {
+		return now
+	}
+	// A hair later, so rounding never shows the bar before.
+	return c.anchorT.Add(time.Duration((c.rest-c.anchorBeat)*60/c.bpm*float64(time.Second)) + 100)
 }
 
 // Lead switches to leading at t, continuing from the current beat and

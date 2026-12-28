@@ -74,6 +74,7 @@ const commands = {
   song: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.song(m.method, m.url, m.body || '')) }),
   front: (m) => { chroma.front(m.id, m.beats); behind.add(front); behind.delete(m.id); front = m.id; step(); },
   again: () => chroma.again(),
+  rest: (m) => chroma.rest(m.on, m.beat),
   play: (m) => chroma.play(m.on, m.beat, m.beats),
   picture: (m) => chroma.picture(m.layer, new Uint8Array(m.pixels), m.w, m.h, m.drawing),
   rebuild: (m) => {

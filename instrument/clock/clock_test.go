@@ -191,3 +191,23 @@ func TestFollowFromMIDI(t *testing.T) {
 		t.Fatalf("follower at beat %v, leader at %v", fb, lb)
 	}
 }
+
+func TestRestHoldsItsPlace(t *testing.T) {
+	c := New(120, t0)
+	c.Rest(t0.Add(time.Second), -1) // at beat 2
+	later := t0.Add(10 * time.Second)
+	c.Rest(later, -1) // again changes nothing
+	c.SetBPM(t0.Add(5*time.Second), 90)
+	if b := c.Beat(c.Shown(later)); !near(b, 2) {
+		t.Fatalf("resting at beat %v, want 2", b)
+	}
+	c.Wake(later)
+	if b := c.Beat(c.Shown(later.Add(2 * time.Second))); !near(b, 5) {
+		t.Fatalf("two seconds on at 90 BPM = %v, want 5", b)
+	}
+	c.Rest(later, 0)
+	c.Wake(later)
+	if b := c.Beat(later); !near(b, 0) {
+		t.Fatalf("from the start = %v", b)
+	}
+}

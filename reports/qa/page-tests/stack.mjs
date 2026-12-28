@@ -40,13 +40,13 @@ await cdp('Page.reload');await sleep(2500);await ev('window.L=platform.layers;1'
 ok('and it waits for Play',await ev('platform.debug.paused'));
 await click('#play',2500);const lv=await level('platform.debug.master.meter');ok('and plays',lv>0.01,lv);
 const vs=[];for(let i=0;i<12;i++){vs.push(await ev(`L.list().filter(l=>l!==L.front()).map(l=>l.synth.voices.size)`));await sleep(400)}ok('each layer plays',[0,1,2].every(k=>vs.some(v=>v[k]>0)),JSON.stringify(vs));
-ok('saves them all',await click2('+ Save all layers')==='ok');await sleep(300);await ev(`document.querySelector('.scene-name')?.onkeydown({key:'Enter'})`);await sleep(300);
+await ev('L.openSong(true)');await sleep(500);ok('saves them all',await click2('+ Save all layers')==='ok');await sleep(300);await ev(`document.querySelector('.scene-name')?.onkeydown({key:'Enter'})`);await sleep(300);
 const kept=await T();
-await ev('L.drop(3)');await sleep(500);await ev('L.drop(4)');await sleep(500);await eg('Pluck');await sleep(900);const less=await T();
-await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Song 1').click()`);await sleep(1500);
+await ev('L.drop(3)');await sleep(500);await ev('L.drop(4)');await sleep(500);await ev('L.openSong(false)');await sleep(500);await eg('Pluck');await sleep(900);const less=await T();
+await ev('L.openSong(true)');await sleep(500);await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Song 1').click()`);await sleep(1500);
 const c=await T();ok('picking it brings all four back',c.replace(/"photo",\d+/,'')===kept.replace(/"photo",\d+/,'')||JSON.parse(c).length===6,`\n ${kept}\n ${c}`);console.log(c);
 ok('Undo is there',await click2('Undo')==='ok');await sleep(1200);eq('and goes back',less.replace(/"Pluck"|"eg:Raindrops"/,''),(await T()).replace(/"Pluck"|"eg:Raindrops"/,''));
-await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Song 1').click()`);await sleep(1300);
+await ev('L.openSong(true)');await sleep(500);await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Song 1').click()`);await sleep(1300);
 await ev(`navigator.clipboard.writeText=async t=>{window.LINK=t};1`);await click('#share',700);const link=await ev('window.LINK');console.log('link',link.length,await ev(`document.getElementById('notice').textContent`));
 await ev(`document.querySelector('#share')`);await ev('L.drop(1)');await sleep(500);await ev('L.drop(2)');await sleep(500);const mine=await T();
 await ev(`location.hash=${JSON.stringify(link.split('#')[1])}`);await sleep(2000);console.log(await T());ok('a link opens every layer',await ev('L.list().length')===4);

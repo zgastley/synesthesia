@@ -201,6 +201,7 @@ let fresh = null; // the starting settings
 let last = 'Moonrise'; // the example last picked
 let stock = null; // the wires it put in; any others are the player's
 let stockBeat = null; // and the beat it put in, as text
+let led = null; // what the scene just picked did to the beat all layers share
 let kept = null; // the scene just picked, and which of the player's things it left alone
 // The player's own beat stays when the mode changes: one they chose, or turned off.
 const theirBeat = () => JSON.stringify(platform.state().settings.beat) !== (stockBeat ?? JSON.stringify(fresh.beat));
@@ -262,7 +263,7 @@ async function putWhole(stack, name = '', quietly = false) { await putLayers(awa
 async function putLayers(stack, name = '', quietly = false, fromCode = false) {
   const before = { stack: platform.stack.now(), whole, wholeKey };
   await platform.stack[fromCode ? 'putNow' : 'put'](stack, quietly);
-  did = lost = kept = null;
+  did = lost = kept = led = null;
   befores = [before];
   whole = name;
   wholeKey = name ? wholeNow() : '';
@@ -277,7 +278,7 @@ function saveWhole() {
   wholeKey = wholeNow();
   draw();
   if (!$('scenes').checkVisibility()) {
-    $('notice').replaceChildren(`All your layers are saved as “${whole}”, under My scenes in any layer.`);
+    $('notice').replaceChildren(`All your layers are saved as “${whole}”, under My scenes in Master.`);
     $('notice').hidden = false;
     clearTimeout($('notice').timer);
     $('notice').timer = setTimeout(showGuest, 8000);
@@ -290,6 +291,65 @@ const settle = () => {
 };
 const same = () => !!activeKey && !window.desk.diff(JSON.parse(activeKey), capture(), true).length
   && (!activeDrawing || !platform.drawing() || JSON.stringify(platform.drawing()) === activeDrawing) && !renoted();
+
+// ---- the beat of a stack ----
+// Layers share one tempo, key and beat, in Master. Those come from an example,
+// and follow the one that has the drums. What the player set stays.
+const SHARED = ['tempo', 'harmony', 'compose', 'beat'];
+const shared = (s) => structuredClone(Object.fromEntries(SHARED.map((k) => [k, s[k]])));
+const sharedOf = (name) => { const eg = example(name); return shared(withChanges({ ...MODES[eg ? eg.mode : name].set([]), ...eg?.also })); };
+const DRUMS = ['Band', 'Drums', 'Pulse'];
+const drummed = (name) => name === 'eg:Record player' || DRUMS.includes(example(name)?.mode || name);
+const text = (o) => JSON.stringify(o, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+// ownWires says whether the player had a hand in Master's wires.
+function ownWires() {
+  const { wires } = platform.layers.song();
+  if (!wires.trim()) return false;
+  const colors = platform.state().settings.colors.map((c) => window.wires.token(c.name));
+  return !platform.layers.list().some((l) => Object.values(EXAMPLES).some((eg) => colors.some((c) => [true, false].some((camera) => [true, false].some((taught) => platform.layers.asSong(l, eg.wires(c, camera, taught)) === wires)))));
+}
+// lead gives Master a scene's tempo, key and beat, if it should have them, or
+// when asked to (all). It returns what was there, for Undo.
+async function lead(name, scene, all = false) {
+  const song = platform.layers.song();
+  led = null;
+  if (!song || !scene) return null;
+  const now = shared(platform.state().settings);
+  const its = shared({ ...now, ...scene.settings });
+  if (platform.state().sound.keepTempo) its.tempo = now.tempo;
+  const same = text(its) === text(now);
+  if (!all) {
+    const from = made(name) ? [...Object.keys(MODES), ...Object.keys(EXAMPLES).map((n) => `eg:${n}`)].filter((n) => text(sharedOf(n)) === text(now)) : [];
+    const front = platform.layers.front();
+    const on = platform.layers.list().filter((l) => l !== front && from.includes(l.scenes.active));
+    if (!from.length || (on.length && (!drummed(name) || on.some((l) => drummed(l.scenes.active))))) {
+      if (!same) led = { name, scene, took: false };
+      return null;
+    }
+  }
+  const wires = scene.settings.wires !== undefined && !ownWires() && !MODES[name] ? platform.layers.asSong(platform.layers.front(), scene.settings.wires) : song.wires;
+  if (same && wires === song.wires) return null;
+  const was = { ...now, wires: song.wires };
+  await platform.layers.setSong({ ...its, wires });
+  if (!same) led = { name, scene, took: true };
+  return was;
+}
+const beatName = (s) => (s.beat.style === 'off' ? 'no beat' : `${[...$('beat').options].find((o) => o.value === s.beat.style)?.textContent || ''} beat`);
+// sayLed says whose beat is playing, with a way to change it.
+function sayLed() {
+  if (!led || !platform.layers.song()) return [];
+  const { name, scene, took } = led;
+  const title = name.replace(/^(eg|mine):/, '');
+  const bpm = (s) => Math.round(s.tempo.bpm);
+  const p = Object.assign(document.createElement('span'), { className: 'muted', textContent: took
+    ? `All layers now play to ${title}’s ${beatName(scene.settings)}, at ${bpm(platform.state().settings)} BPM.`
+    : `It plays to Master’s ${beatName(platform.state().settings)}, at ${bpm(platform.state().settings)} BPM.` });
+  return took ? [p] : [p, chip(`Use ${title}’s: ${beatName(scene.settings)}, ${bpm(scene.settings)} BPM`, null, 'For every layer. Undo goes back', async () => {
+    const was = await lead(name, scene, true);
+    if (was) befores.push({ master: was, only: true });
+    draw();
+  })];
+}
 
 // pick plays a scene by its button. all takes everything in it, even wires or
 // a beat that would stay.
@@ -310,8 +370,11 @@ async function pick(name, all = false) {
   if (!own) mode = example(name)?.mode || name;
   const its = own ? scene : await ready(name, { ...stay, beat: false, wires: !example(name) && stay.wires }, source);
   if (own && stay.wires) scene = { ...scene, boxes: undefined, settings: { ...scene.settings, wires } };
+  const latest = befores.at(-1);
   await apply(scene, name, name, false, source);
   if (!own) stocked(stay);
+  const master = await lead(name, its);
+  if (master) befores.push({ ...(befores.at(-1) !== latest ? befores.pop() : { only: true }), master }); // one Undo for both
   kept = stay.wires && its.settings.wires !== wires ? { name, what: 'wires' } : stay.beat && JSON.stringify(its.settings.beat) !== JSON.stringify(beat) ? { name, what: 'beat' } : null;
   draw();
   platform.play();
@@ -385,7 +448,9 @@ function showGuest(first = false) {
   if (guest) $('notice').replaceChildren(`Someone shared this with you.${first ? ' Press Play.' : ''} `, chip('Go back to mine', null, '', goHome), ' ', chip('Keep this', null, 'Stay with it. Save yours first if you want it again', forgetGuest));
 }
 async function restore(b) {
-  did = lost = kept = null;
+  did = lost = kept = led = null;
+  if (b.master) await platform.layers.setSong(b.master);
+  if (b.only) { draw(); return; }
   await platform.applyScene(b.scene);
   stock = b.stock ?? stock;
   stockBeat = b.stockBeat ?? null;
@@ -550,18 +615,20 @@ function draw() {
   };
   const camera = !platform.photo();
   const many = platform.layers.list().length > 1;
-  $('scenes').replaceChildren(
+  const inMaster = !!platform.layers.song()?.open; // there it's about every layer at once
+  const wholes = Object.keys(mine).filter((n) => mine[n].stack);
+  const mineChips = (names) => names.map((n) => chip(n, mine[n].stack ? whole === n : active === `mine:${n}`, mine[n].stack ? `Your scene, with ${mine[n].stack.layers.length} layers` : 'Your scene', () => pick(`mine:${n}`)));
+  if (inMaster) $('scenes').replaceChildren(row('My scenes', ...mineChips(wholes), chip('+ Save all layers', null, 'Keep every layer, and Master', saveWhole)));
+  else $('scenes').replaceChildren(
     row('Modes', ...Object.keys(MODES).map((n) => chip(n, active === n || example(active)?.mode === n, MODES[n].about(camera), () => pick(n)))),
-    row('Examples', ...Object.keys(EXAMPLES).filter((n) => !EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, `${EXAMPLES[n].from ? 'Turns your camera on. ' : ''}${EXAMPLES[n].about(!!EXAMPLES[n].from)}`, () => pick(`eg:${n}`)))),
-    row('Camera', ...Object.keys(EXAMPLES).filter((n) => EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, `${EXAMPLES[n].from ? 'Turns your camera on. ' : ''}${EXAMPLES[n].about(!EXAMPLES[n].from)}`, () => pick(`eg:${n}`)))),
-    row('Layers', ...Object.keys(STACKS).map((n) => chip(n, whole === `eg:${n}`, `${STACKS[n].layers.length} layers at once. ${STACKS[n].about}`, () => pickStack(n)))),
-    row('My scenes',
-      ...Object.keys(mine).map((n) => chip(n, mine[n].stack ? whole === n : active === `mine:${n}`, mine[n].stack ? `Your scene, with ${mine[n].stack.layers.length} layers` : 'Your scene', () => pick(`mine:${n}`))),
-      chip(many ? '+ Save this layer' : '+ Save this', null, many ? 'Keep the open layer as it is now, with its wires and drawing' : 'Keep everything as it is now, with your wires and drawing', save),
-      ...(many ? [chip('+ Save all layers', null, 'Keep every layer, and Master', saveWhole)] : [])),
+    row('Examples', ...Object.keys(EXAMPLES).filter((n) => !EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, EXAMPLES[n].about(false), () => pick(`eg:${n}`)))),
+    row('Camera', ...Object.keys(EXAMPLES).filter((n) => EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, `Turns your camera on. ${EXAMPLES[n].about(true)}`, () => pick(`eg:${n}`)))),
+    row('My scenes', ...mineChips(Object.keys(mine).filter((n) => !many || !mine[n].stack)),
+      chip(many ? '+ Save this layer' : '+ Save this', null, many ? 'Keep the open layer as it is now, with its wires and drawing' : 'Keep everything as it is now, with your wires and drawing', save)),
   );
   const tools = [];
-  $('scene-about').textContent = (!active && whole.startsWith('eg:') && STACKS[whole.slice(3)].about) || made(active)?.about(camera) || (own ? `Your scene${mine[own].drawing ? ', with its drawing' : ''}.` : 'Your own mix. Save it to come back to it.');
+  if (inMaster) $('scene-about').textContent = (whole.startsWith('eg:') && STACKS[whole.slice(3)].about) || 'Scenes here hold every layer. To change one layer, open it. + Layer has examples with several.';
+  else $('scene-about').textContent = (!active && whole.startsWith('eg:') && STACKS[whole.slice(3)].about) || made(active)?.about(camera) || (own ? `Your scene${mine[own].drawing ? ', with its drawing' : ''}.` : 'Your own mix. Save it to come back to it.');
   // Each change is a way to the control that holds it.
   const say = (text, list = [], after = '') => {
     const p = Object.assign(document.createElement('span'), { className: 'muted', textContent: text });
@@ -573,7 +640,8 @@ function draw() {
     p.append(after);
     tools.push(p);
   };
-  if (changed) {
+  tools.push(...sayLed());
+  if (inMaster) { /* what follows is about one layer */ } else if (changed) {
     const yours = window.desk.diff(JSON.parse(activeKey), capture(), true);
     if (yours.length) say('You changed:', yours);
     else say(renoted() ? 'You changed your notes in the code.' : 'You changed the drawing.');
@@ -584,23 +652,23 @@ function draw() {
     const still = quiet.length ? ` ${quiet.join(' and ')} ${quiet.length > 1 ? 'are' : 'is'} still off.` : '';
     say('It set:', did, lost?.length ? `. That replaced your ${lost.map((c) => c.name.toLowerCase()).join(', ')}; Undo brings ${lost.length > 1 ? 'them' : 'it'} back.${still}` : still && `.${still}`);
   }
-  if (kept?.name === active) {
+  if (!inMaster && kept?.name === active) {
     say(`Your ${kept.what} stayed${kept.what === 'wires' ? ', because Keep is on' : ''}.`);
     tools.push(chip(`Use ${own ? `the ones in “${own}”` : `${active.replace('eg:', '')}’s`} instead`, null, 'Undo brings yours back', () => pick(active, true)));
   }
-  if (own && changed) tools.push(chip(`Update “${own}”`, null, '', () => {
+  if (!inMaster && own && changed) tools.push(chip(`Update “${own}”`, null, '', () => {
     const next = { ...(mine[own].drawing && { drawing: mine[own].drawing }), ...withDrawing() };
     // Its wires for the whole song stayed out of this layer, so they aren't gone.
     const its = platform.wiresAlone(true);
     if (!platform.ofSong(its)) next.settings.wires = [its, platform.ofSong(mine[own].settings.wires || '')].filter(Boolean).join('\n');
     mine[own] = next;
     keep(); settle(); draw(); }));
-  if (own && mine[own].drawing && !platform.drawing()) tools.push(chip('Open its drawing', null, 'Go to the canvas', () => { platform.openDrawing(mine[own].drawing, active); settle(); draw(); }));
+  if (!inMaster && own && mine[own].drawing && !platform.drawing()) tools.push(chip('Open its drawing', null, 'Go to the canvas', () => { platform.openDrawing(mine[own].drawing, active); settle(); draw(); }));
   if (befores.length) tools.push(chip('Undo', null, 'Back to how it was before the last scene', goBack));
   if (gone) tools.push(chip(`Bring back “${gone.name}”`, null, 'The scene you deleted', bringBack));
-  if (song && wholeNow() !== wholeKey) tools.push(chip(`Update “${whole}”`, null, 'With every layer as it is now', () => { mine[whole] = { stack: packed() }; keep(); wholeKey = wholeNow(); draw(); }));
-  if (own || song) { // off to the side, away from what's used while playing
-    const own = active.startsWith('mine:') ? active.slice(5) : whole;
+  if (song && (inMaster || !many) && wholeNow() !== wholeKey) tools.push(chip(`Update “${whole}”`, null, 'With every layer as it is now', () => { mine[whole] = { stack: packed() }; keep(); wholeKey = wholeNow(); draw(); }));
+  if (inMaster ? song : own || (song && !many)) { // off to the side, away from what's used while playing
+    const own = !inMaster && active.startsWith('mine:') ? active.slice(5) : whole;
     const aside = document.createElement('span');
     aside.className = 'aside';
     tools.push(aside);
@@ -612,7 +680,7 @@ function draw() {
       draw();
     }));
   }
-  [...$('scenes').querySelectorAll('button')].slice(0, -1).forEach((b, i) => { b.dataset.scene = ''; if (i < 9) b.title += ` (press ${i + 1})`; });
+  if (!inMaster) [...$('scenes').querySelectorAll('button')].slice(0, -1).forEach((b, i) => { b.dataset.scene = ''; if (i < 9) b.title += ` (press ${i + 1})`; });
   $('scene-tools').replaceChildren(...tools);
   window.desk.draw();
   $('room-pick').firstChild.textContent = platform.state().sound.room;
@@ -796,19 +864,36 @@ const itsDrawing = () => platform.exampleDrawing(last) || platform.exampleDrawin
 // back later.
 function swap(next) {
   const was = { active, mode, activeKey, activeDrawing, befores, stock, stockBeat, last, kept, did, lost };
+  led = null;
   if (next) ({ active, mode = '', activeKey, activeDrawing, befores, stock, stockBeat, last, kept, did, lost } = next);
   return was;
 }
 
-// label is what a layer's row says it plays: its mode, and the example or the
-// player's own scene. was is what swap gave back, for a layer that's not open.
+// label is a layer's mode, and playing the example or the player's own scene it's
+// from. was is what swap gave back, for a layer that's not open.
 function label(was) {
   const name = was ? was.active : active;
-  if (name.startsWith('mine:')) return name.slice(5);
   const eg = example(name);
   const its = was ? was.mode : mode;
-  return eg ? `${eg.mode} · ${name.slice(3)}` : MODES[name] ? name : Object.hasOwn(MODES, its) ? its : '';
+  return eg ? eg.mode : MODES[name] ? name : Object.hasOwn(MODES, its) ? its : '';
 }
+
+function playing(was) {
+  const name = was ? was.active : active;
+  return MODES[name] ? '' : name.replace(/^(eg|mine):/, '');
+}
+
+// addBlank adds a layer with an empty canvas, in the mode the page starts in.
+async function addBlank() {
+  fresh ||= await platform.api('GET', '/api/fresh');
+  const { tempo, harmony, compose, beat, ...settings } = withChanges({ ...MODES.Drift.set([]), wires: '' });
+  await platform.layers.add({ settings, sound: { room: MODES.Drift.room }, scenes: { active: '', mode: 'Drift', activeKey: '', activeDrawing: '', befores: [], stock: '', stockBeat: null, last: 'Moonrise', kept: null, did: null, lost: null } });
+  active = 'Drift';
+  settle();
+  draw();
+}
+// stacks is the layer examples, for the + Layer menu.
+const stacks = () => Object.entries(STACKS).map(([name, { about, layers: { length } }]) => ({ name, about, length, pick: () => pickStack(name) }));
 
 // resumed is once every layer of the last visit is back.
 function resumed() {
@@ -819,5 +904,5 @@ function resumed() {
 // photos is every layer in something kept that may have one.
 const photos = () => [guest, gone?.scene, ...Object.values(mine)].flatMap((s) => (Array.isArray(s?.stack?.layers) ? s.stack.layers : []));
 
-window.scenes = { noticed: () => showGuest(), photos, putLayers, fresh: async () => (fresh ||= await platform.api('GET', '/api/fresh')), saveWhole, resumed, label, itsDrawing, swap, draw, open, begin, pictureChanged };
+window.scenes = { playing, addBlank, stacks, noticed: () => showGuest(), photos, putLayers, fresh: async () => (fresh ||= await platform.api('GET', '/api/fresh')), saveWhole, resumed, label, itsDrawing, swap, draw, open, begin, pictureChanged };
 })();

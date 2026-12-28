@@ -28,12 +28,12 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  const told=async n=>console.log(n.padEnd(34),'load mid/max',(await cap()).join(' / '),' nodes',nodes,' voices',await vo());
  await eg('Moonrise');await ev(`window.addEventListener('unhandledrejection',e=>{window.BAD=String(e.reason.stack)});1`);
 const stackNow=async()=>{await ev('platform.debug.x=0');return ev(`JSON.stringify(L.list().map(l=>{const f=l===L.front();return [l.name,l.level,l.muted,(f?platform.state().settings:l.settings).wires.replace(/\\s+/g,' '),(f?platform.board().shapes:l.drawing).length,(f?platform.state().sound:l.sound).room,(f?platform.state().sound:l.sound).scan,(f?platform.state().settings:l.settings).arrangement,(f?platform.state().settings:l.settings).tempo.bpm]}).concat([L.song().wires]))`)};
-await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Block party').click()`);await sleep(1800);
+await ev(`[...document.querySelectorAll('#layer-menu button')].find(b=>b.firstChild.textContent==='Block party').click()`);await sleep(1800);
 console.log(await ev(`[...document.querySelectorAll('.layer-name')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')`));
 await ev(`L.set(2,{muted:true})`);await click('#code-open',500);
 const text=await ev('window.sheet.all()');writeFileSync(S+'/all.txt',text);console.log(text.length,text.split('\n').filter(l=>l.startsWith('[[')).join(' '));const a=await stackNow();
 await ev(`navigator.clipboard.writeText=async t=>{window.COPY=t};1`);await click('#wires-copy',300);ok('Copy takes every layer',await ev(`window.COPY===window.sheet.all()`));
-await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Rain on the hills').click()`);await sleep(1500);
+await ev(`[...document.querySelectorAll('#layer-menu button')].find(b=>b.firstChild.textContent==='Rain on the hills').click()`);await sleep(1500);
 const put=async t=>{await ev(`(()=>{const b=document.getElementById('wires-code');b.value=${JSON.stringify(t)};b.dispatchEvent(new Event('input',{bubbles:true}))})()`);await sleep(2600)};
 await put(text);const b=await stackNow();ok('pasting it gives the same layers',a===b,`\n${a}\n${b}`);
 const errsOf=()=>ev(`JSON.stringify([document.getElementById('wires-status')?.textContent,window.sheet.view().errors])`);console.log(await errsOf(),await ev('window.BAD'));

@@ -374,6 +374,7 @@ window.platform = {
   // the marks for moving shapes.
   sound() { wakeSynth(); return { ctx: synth.ctx, out: master.out }; },
   pictureSize() {
+    if (song?.open) { const t = tiles(layers.length, 1600, 900); return [t.across * 640, t.down * 360]; }
     const p = photo ? $('photo') : video;
     return p.width && photo ? [p.width, p.height] : [video.videoWidth || 1280, video.videoHeight || 720];
   },
@@ -1022,7 +1023,7 @@ async function openSong(on) {
   const code = window.sheet.swap(on ? song.code : front.code);
   (on ? front : song).code = code;
   song.open = on;
-  if (on) { song.ar = $('screen').style.getPropertyValue('--ar'); $('screen').style.setProperty('--ar', 16 / 9); showTogether(); } else $('screen').style.setProperty('--ar', song.ar || 16 / 9);
+  if (on) { song.ar = $('screen').style.getPropertyValue('--ar'); showTogether(); } else $('screen').style.setProperty('--ar', song.ar || 16 / 9);
   document.body.classList.toggle('master-open', on);
   window.wires.forget();
   window.panel.use(shown());
@@ -1292,7 +1293,7 @@ async function restoreStack() {
 // addLayer makes a layer, a copy of the open one, or puts back one that was removed.
 let removed = null; // the last one, for Undo
 let forgetting; // when it goes for good
-async function addLayer(back) {
+async function addLayer(back, blank) {
   if (layers.length >= MOST_LAYERS) return;
   await window.panel.flush();
   wakeSynth();
@@ -1306,6 +1307,10 @@ async function addLayer(back) {
     ...structuredClone({ settings, sound: front.sound, drawing: board.shapes }), shapes: new Map(), past: [], pasts: new Map(), solo1: [],
     from: front.from === 'camera' ? 'canvas' : front.from, scenes: { ...front.scenes, befores: [] },
   };
+  if (blank) { // blank is what it starts with: nothing on its canvas
+    const { tempo, harmony, compose, beat, colors } = structuredClone(settings);
+    Object.assign(l, { from: 'canvas', isNew: false, photo: null, photoKey: '', photoColors: [], photoObjects: [], drawing: [], code: '', now: [], sound: cleanSound({ ...blank.sound, kit: sound.kit }), scenes: blank.scenes, settings: { ...structuredClone(settings), ...blank.settings, tempo, harmony, compose, beat, colors, wires: '' } });
+  }
   if (back) {
     const { tempo, harmony, compose, beat } = structuredClone(settings); // the song has gone on without it
     Object.assign(l.settings, { tempo, harmony, compose, beat });
@@ -1313,6 +1318,7 @@ async function addLayer(back) {
     layers.splice(back.at, 0, l);
   } else { layers.push(l); removed = null; }
   worker.postMessage({ type: 'add', id: l.id });
+  if (blank) sendBehind(l);
   if (!song) { // what's for the whole song goes to Master
     const [own, whole] = splitWires(settings.wires);
     song = { id: 0, level: 1, open: false, wires: toSong(front, whole), colors: [], boxes: {}, code: '', live: {}, settings: structuredClone(settings), sound: structuredClone(front.sound), shapes: new Map() };
@@ -1332,6 +1338,7 @@ async function addLayer(back) {
     await songColors();
     await askSong('PATCH', '/api/settings', { wires: song.wires });
   }
+  if (blank) l.given = Object.fromEntries([...Object.keys(blank.settings), 'wires'].filter((k) => !['tempo', 'harmony', 'compose', 'beat'].includes(k)).map((k) => [k, l.settings[k]]));
   wakeLayer(l);
   mixLayers();
   playLayers();
@@ -1346,6 +1353,23 @@ window.platform.layers = {
   list: () => layers,
   front: () => front,
   song: () => song,
+  // setSong changes what the layers share: tempo, key, chords, beat, and Master's wires.
+  setSong: ({ wires, ...parts }) => queue(async () => {
+    if (!song) return;
+    if (sound.keepTempo) delete parts.tempo;
+    window.panel.use(await window.platform.api('PATCH', '/api/settings', parts));
+    if (wires !== undefined) {
+      song.wires = wires;
+      if (song.code) song.code = '';
+      await songColors();
+      song.wires = (await askSong('PATCH', '/api/settings', { wires })).wires;
+    }
+    keepStack();
+    if (song.open) window.panel.use(shown());
+    window.layers?.draw();
+  }),
+  // asSong is a layer's wires for the whole song, as Master writes them.
+  asSong: (l, text) => toSong(l, splitWires(text)[1]),
   openSong: (on) => settled().then(() => queue(() => openSong(on))),
   // rename changes a layer's name, in Master's wires too. It says why not if it can't.
   async rename(id, name) {
@@ -1392,7 +1416,7 @@ window.platform.layers = {
     if (on ? deck.on : l.beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : headOf(l)) * w - 1, 0, 2, h); }
   },
   select: (id) => settled().then(() => queue(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); })),
-  add: () => settled().then(() => queue(() => addLayer())),
+  add: (blank) => settled().then(() => queue(() => addLayer(null, blank))),
   removed: () => removed?.l.name || '',
   restore: () => settled().then(() => queue(async () => { const back = removed; removed = null; if (back) await addLayer(back); })),
   drop: (id) => settled().then(() => queue(async () => {
@@ -1664,9 +1688,18 @@ const ICONS = {
 };
 function icon(name) { return el(`<svg class="icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${ICONS[name]}</svg>`); }
 
+// rest stops the bars with the music, and goes on from the same place. beat is
+// where to go on from, if not from here.
+let rested = false;
+function rest(beat = -1) {
+  if (paused === rested && beat < 0) return;
+  rested = paused;
+  worker.postMessage({ type: 'rest', on: paused, beat });
+}
 function setPaused(to) {
   if (to === paused) return;
   paused = to;
+  rest();
   if (!paused) {
     wakeSynth();
     if (deck.on && settings?.beat.style !== 'off') deck.v = deck.bpm / 60 / deck.beats; // up to speed at once, so the beat starts with it
@@ -1691,6 +1724,7 @@ function alignBeat(beat = deck.on ? deck.head * deck.beats : 0) {
   if (settings && settings.beat.style !== 'off') ask('POST', '/api/align', { beat, at: performance.timeOrigin + performance.now() }).catch(() => {});
 }
 function showPlay() {
+  rest();
   $('play').replaceChildren(icon(paused ? 'play' : 'pause'));
   $('play').setAttribute('aria-label', paused ? 'Play' : 'Pause');
   $('play').title = `${paused ? 'Play' : 'Pause'} (space)`;
@@ -1712,6 +1746,7 @@ $('stop').append(icon('stop'));
 $('stop').onclick = () => {
   setPaused(true);
   if (layers.length > 1) worker.postMessage({ type: 'play', on: false, beat: -1, beats: 0 });
+  rest(0);
   deck.reset();
   synth?.turn(0, null);
   ask('POST', '/api/panic').catch(() => {});
@@ -2006,7 +2041,7 @@ async function start(asIs) {
     showTools();
     window.wires?.refresh();
     if (paused && (asIs === true || !was)) video.pause(); // or it was paused while waiting
-    else if (paused) { paused = false; if (layers.length > 1) playLayers(); }
+    else if (paused) { paused = false; rest(); if (layers.length > 1) playLayers(); }
     showPlay();
     window.layers?.draw();
     run();
@@ -2158,106 +2193,73 @@ function draw(objects) {
   renderSeen(objects);
 }
 
-// together draws every layer in one picture, for Master: photos and the camera
-// at the back, then what's drawn. ratio is for the number on each shape that
-// says whose it is; 0 leaves them out. It returns where the shapes are.
-const TAG = 14;
-// ranges writes layers' numbers short: 1–3, 5.
-const ranges = (ids) => [...new Set(ids)].sort((a, b) => a - b).reduce((runs, n) => {
-  const run = runs.at(-1);
-  if (run && run[1] === n - 1) run[1] = n; else runs.push([n, n]);
-  return runs;
-}, []).map(([a, b]) => (a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`)).join(', ');
-function together(g, w, h, ratio) {
+// tiles is how n pictures fit best in a space: how many across, and how wide each is.
+function tiles(n, w, h) {
+  let best = { across: 1, wide: 0 };
+  for (let across = 1; across <= n; across++) {
+    const wide = Math.min(w / across, h / Math.ceil(n / across) * 16 / 9);
+    if (wide > best.wide + 0.5) best = { across, wide };
+  }
+  return { ...best, down: Math.ceil(n / best.across) };
+}
+// together draws every layer for Master, each in a tile of its own. ratio is for
+// their names; 0 leaves them out, for a video. It returns where the tiles are.
+function together(g, w, h, ratio, back = '#000') {
   g.globalAlpha = 1;
-  g.fillStyle = Board.BACKGROUND;
+  g.fillStyle = back;
   g.fillRect(0, 0, w, h);
   const soloed = layers.some((l) => l.solo);
-  let backs = 0;
-  const parts = layers.map((l) => {
+  const { across, down, wide } = tiles(layers.length, w, h);
+  const high = wide * 9 / 16;
+  const gap = Math.min(w, h) / 90;
+  const one = ratio || w / 900;
+  return layers.map((l, i) => {
     const on = l === front;
     const from = on ? (onBoard() ? 'canvas' : photo ? 'photo' : 'camera') : l.from;
     const pic = from === 'photo' ? (on ? photo : l.photo) : from === 'camera' && video.srcObject && video.videoWidth ? video : null;
     const [pw, ph] = pic ? [pic.videoWidth || pic.width, pic.videoHeight || pic.height] : [Board.WIDTH, Board.HEIGHT];
-    const scale = Math.min(w / pw, h / ph);
-    const p = { l, on, from, pic, wide: pw * scale, high: ph * scale, dim: l.muted || (soloed && !l.solo) ? 0.25 : 1 };
-    [p.x, p.y] = [(w - p.wide) / 2, (h - p.high) / 2];
-    if (pic) {
-      g.save();
-      g.globalAlpha = p.dim * (backs++ ? 0.5 : 1);
-      g.translate(p.x, p.y);
-      if (from === 'camera' && mirrored) { g.translate(p.wide, 0); g.scale(-1, 1); }
-      g.drawImage(pic, 0, 0, p.wide, p.high);
-      g.restore();
-    }
-    return p;
-  });
-  const spots = [];
-  for (const p of parts) {
-    const { l, on, from } = p;
-    const drawing = from === 'canvas' ? (on ? board.shapes : l.drawing) : [];
-    const playing = paused ? [] : on ? drawn : l.now || [];
+    const t = { l, x: (w - across * wide) / 2 + (i % across) * wide + gap / 2, y: (h - down * high) / 2 + Math.floor(i / across) * high + gap / 2, w: wide - gap, h: high - gap };
+    const scale = Math.min(t.w / pw, t.h / ph);
+    const [iw, ih] = [pw * scale, ph * scale];
     g.save();
-    g.translate(p.x, p.y);
-    g.globalAlpha = p.dim;
-    g.save();
-    g.scale(p.wide / Board.WIDTH, p.high / Board.HEIGHT);
-    for (const s of drawing) { g.fillStyle = Board.PAINTS[s.color]; g.fill(board.path(s)); }
-    g.restore();
-    trace(g, p.wide, p.high, ratio || 1, playing, on ? settings.colors : l.settings.colors);
-    g.restore();
-    const boxes = from === 'canvas' ? drawing.map((s) => [(s.x - s.w) / Board.WIDTH, (s.y - s.h) / Board.HEIGHT, 2 * s.w / Board.WIDTH, 2 * s.h / Board.HEIGHT])
-      : (from === 'camera' ? playing : (on ? photoObjects : l.photoObjects) || []).map((o) => o.box).sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 40);
-    for (const [x, y, bw, bh] of boxes) spots.push({ l, dim: p.dim, x: p.x + x * p.wide, y: p.y + y * p.high, w: bw * p.wide, h: bh * p.high });
-  }
-  const heads = new Map(); // where the lines are: they're only apart if some layers take longer to cross
-  for (const { l, on } of parts) if (on ? deck.on : l.beats) { const x = Math.round((on ? deck.head : headOf(l)) * w); const near = [...heads.keys()].find((k) => Math.abs(k - x) < w / 50); heads.set(near ?? x, [...(heads.get(near) || []), l.id]); }
-  for (const x of heads.keys()) {
-    g.fillStyle = 'rgb(0 0 0 / .5)';
-    g.fillRect(x - 2.5 * (ratio || 1), 0, 5 * (ratio || 1), h);
-    g.fillStyle = '#fff';
-    g.fillRect(x - (ratio || 1), 0, 2 * (ratio || 1), h);
-  }
-  if (!ratio) return spots;
-  // One small tag in the corner of each shape. Layers with the same shape in the
-  // same place share it, so copies read 1–5.
-  const tall = TAG * ratio;
-  g.font = `600 ${9.5 * ratio}px system-ui, sans-serif`;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  const tag = (text, x, y, dim) => { // x, y is its left top corner
-    const wide = g.measureText(text).width + 7 * ratio;
-    g.globalAlpha = dim;
-    g.fillStyle = 'rgb(12 14 20 / .72)';
     g.beginPath();
-    g.roundRect(x, y, wide, tall, 3 * ratio);
+    g.roundRect(t.x, t.y, t.w, t.h, 8 * one);
+    g.clip();
+    g.fillStyle = Board.BACKGROUND;
+    g.fillRect(t.x, t.y, t.w, t.h);
+    g.globalAlpha = l.muted || (soloed && !l.solo) ? 0.25 : 1;
+    g.translate(t.x + (t.w - iw) / 2, t.y + (t.h - ih) / 2);
+    g.save();
+    if (pic) {
+      if (from === 'camera' && mirrored) { g.translate(iw, 0); g.scale(-1, 1); }
+      g.drawImage(pic, 0, 0, iw, ih);
+    } else if (from === 'canvas') {
+      g.scale(scale, scale);
+      for (const s of on ? board.shapes : l.drawing) { g.fillStyle = Board.PAINTS[s.color]; g.fill(board.path(s)); }
+    }
+    g.restore();
+    trace(g, iw, ih, one, paused ? [] : on ? drawn : l.now || [], on ? settings.colors : l.settings.colors);
+    if (on ? deck.on : l.beats) {
+      const x = (on ? deck.head : headOf(l)) * iw;
+      g.fillStyle = 'rgb(0 0 0 / .5)';
+      g.fillRect(x - 2.5 * one, 0, 5 * one, ih);
+      g.fillStyle = '#fff';
+      g.fillRect(x - one, 0, 2 * one, ih);
+    }
+    g.restore();
+    if (!ratio) return t;
+    g.font = `600 ${12 * ratio}px system-ui, sans-serif`;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    const text = `${l.id}  ${l.name}${l.muted ? ' (muted)' : from === 'camera' && !pic ? ' (camera off)' : ''}`;
+    g.fillStyle = 'rgb(12 14 20 / .75)';
+    g.beginPath();
+    g.roundRect(t.x + 6 * ratio, t.y + 6 * ratio, Math.min(t.w - 12 * ratio, g.measureText(text).width + 14 * ratio), 22 * ratio, 5 * ratio);
     g.fill();
     g.fillStyle = '#fff';
-    g.fillText(text, x + wide / 2, y + tall / 2 + 0.5 * ratio);
-    return wide;
-  };
-  const near = (a, b) => Math.abs(a - b) < 5 * ratio;
-  const groups = [];
-  for (const s of spots) {
-    const same = groups.find(([o]) => near(o.x, s.x) && near(o.y, s.y) && near(o.w, s.w) && near(o.h, s.h));
-    if (same) same.push(s); else groups.push([s]);
-  }
-  const put = [];
-  for (const of of groups) {
-    const text = ranges(of.map((s) => s.l.id));
-    const wide = g.measureText(text).width + 7 * ratio;
-    const pad = 2 * ratio;
-    const x = Math.max(pad, Math.min(w - wide - pad, of[0].x + pad));
-    let y = Math.max(pad, Math.min(h - tall - pad, of[0].y + pad));
-    while (y + 2 * tall < h && put.some((o) => x < o.x + o.wide && o.x < x + wide && Math.abs(o.y - y) < tall + ratio)) y += tall / 2;
-    const at = { x, y, wide, tall };
-    put.push(at);
-    for (const s of of) s.tag = at;
-    tag(text, x, y, Math.max(0.4, ...of.map((s) => s.dim)));
-  }
-  if (heads.size > 1) for (const [x, ids] of heads) tag(ranges(ids), x + 3 * ratio, h - tall - 2 * ratio, 1);
-  g.globalAlpha = 1;
-  return spots;
+    g.fillText(text, t.x + 13 * ratio, t.y + 17.5 * ratio, t.w - 26 * ratio);
+    return t;
+  });
 }
 let spots = [];
 let showing = false;
@@ -2272,22 +2274,32 @@ function showTogether() {
     last = now;
     const c = $('together');
     const ratio = devicePixelRatio || 1;
+    fitTiles();
     c.width = c.clientWidth * ratio;
     c.height = c.clientHeight * ratio;
-    if (c.width) spots = together(c.getContext('2d'), c.width, c.height, ratio);
+    if (c.width) spots = together(c.getContext('2d'), c.width, c.height, ratio, getComputedStyle(document.body).backgroundColor);
   };
   requestAnimationFrame(next);
 }
-// A shape there opens its layer.
+// fitTiles shapes the picture to its tiles, as big as there's room for.
+function fitTiles() {
+  const wide = innerWidth >= 1000;
+  const room = wide ? $('stage').clientHeight - 120 : innerHeight * (innerWidth > innerHeight ? 0.7 : 0.38); // it stays in view, so the wires need the rest
+  const t = tiles(layers.length, $('view').clientWidth, Math.max(wide ? 200 : 120, room));
+  const [ar, all] = [String(+(t.across * 16 / (t.down * 9)).toFixed(4)), `${Math.floor(t.across * t.wide)}px`];
+  const { style } = $('screen');
+  if (style.getPropertyValue('--ar') !== ar) style.setProperty('--ar', ar);
+  if (style.getPropertyValue('--all') !== all) style.setProperty('--all', all);
+}
+// A tile opens its layer.
 $('together').onclick = (e) => {
   const c = $('together');
   const [x, y] = [e.offsetX / c.clientWidth * c.width, e.offsetY / c.clientHeight * c.height];
-  const at = spots.findLast(({ tag: t }) => t && x >= t.x && x <= t.x + t.wide && y >= t.y && y <= t.y + t.tall)
-    || spots.findLast((s) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h);
+  const at = spots.find((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h);
   if (!at) return;
   if (at.l === front) window.platform.layers.openSong(false); else window.platform.layers.select(at.l.id);
 };
-$('together').title = 'Click a shape to open its layer';
+$('together').title = 'Click a layer to open it';
 
 // outline draws what's playing and the line; marks go in between.
 function outline(ctx, w, h, ratio, objects, marks) {
@@ -3033,6 +3045,7 @@ $('save-settings').onclick = () => {
 };
 
 renderMute();
+rest(0);
 showPlay();
 ask('GET', '/api/settings').then(async (s) => {
   settings ||= s;

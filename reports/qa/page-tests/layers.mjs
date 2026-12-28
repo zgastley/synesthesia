@@ -20,7 +20,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  ok('one layer looks as before',await ev(`document.getElementById('layers-above').hidden&&!document.body.classList.contains('layered')`));
  await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Drum machine').click()`);await sleep(900);
  await sleep(1500);ok('it plays',Object.values(await count(2000))[0]?.length>2);
- await click('#layer-add',1200);ok('a second layer, open',JSON.stringify(await rows())==='["Layer 1","Layer 2*"]',await rows());await shot('two');
+ await click('#layer-copy',1200);ok('a second layer, open',JSON.stringify(await rows())==='["Layer 1","Layer 2*"]',await rows());await shot('two');
  ok('a copy',await ev(`JSON.stringify(L.list()[0].drawing)===JSON.stringify(platform.board().shapes)`));
  let n=await count(6000);const ons=l=>(n[l]||[]).filter(x=>!/beat/i.test(x[1]));ok('both play',ons(1).length>4&&ons(2).length>4,[ons(1).length,ons(2).length]);
  const gaps=()=>{const used=ons(2).map(x=>x[0]);return ons(1).map(([t])=>Math.min(...used.map(u=>Math.abs(u-t)))).sort((a,b)=>a-b)};let g=gaps();
@@ -46,7 +46,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
   const r=await ev(`(async()=>{const c=platform.debug.synth.ctx,t=performance.now(),a=c.currentTime,frames=[];let last=t;while(performance.now()-t<4000){await new Promise(r=>requestAnimationFrame(r));const n=performance.now();frames.push(n-last);last=n}const s=(performance.now()-t)/1000;frames.sort((x,y)=>x-y);return{audio:(c.currentTime-a)/s,late:frames[Math.floor(frames.length*.95)],load:L.load()}})()`);
   const top=await level('(()=>{const c=platform.debug.synth.ctx,a=new AnalyserNode(c,{fftSize:2048});platform.debug.master.out.connect(a);return a})()',2500);
   console.log(`     ${many} layers: worker ${(r.load.share*100).toFixed(0)}% busy with those behind (longest step ${r.load.most.toFixed(0)} ms), sound keeps up ${(r.audio*100).toFixed(0)}%, screen ${r.late.toFixed(0)} ms, peak ${top.toFixed(2)}`);ok(`${many} layers keep up`,r.audio>.98&&r.load.share<.7&&top<1,JSON.stringify(r));}
- await shot('eight');ok('no more than eight',await ev(`document.getElementById('layer-add').disabled`));
+ await shot('eight');ok('no more than eight',await ev(`document.getElementById('layer-copy').disabled`));
  n=await count(5000);ok('all eight play',Object.keys(n).filter(k=>k!=='0').length===8,Object.keys(n));
  for(let i=0;i<7;i++)await ev('L.drop(L.list().at(-1).id)');await sleep(500);ok('back to one',await ev('L.list().length')===1);
  ok('nothing spills sideways',await ev('document.documentElement.scrollWidth<=innerWidth'));ok('no errors',!errs.length,errs[0]);

@@ -17,7 +17,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  await ev(`window.L=platform.layers;window.notes={};window.hook=()=>{for(const l of [...L.list(),...(L.song()?[L.song()]:[])]){const s=l===L.front()?platform.debug.synth:l.synth;if(!s||s.hooked)continue;s.hooked=1;const id=l.id,was=s.midi;s.midi=function(port,snd,st,n,v,o,t){if((st&0xf0)===0x90&&v)(notes[id]??=[]).push([performance.now(),port,n]);return was.apply(this,arguments)}}}`);
  const count=async ms=>{await ev('hook();notes={}');await sleep(ms);return ev('notes')};
  const level=(which,ms=1200)=>ev(`(async()=>{const m=${which};const a=new Float32Array(2048);let top=0;const t=performance.now();while(performance.now()-t<${ms}){m.getFloatTimeDomainData(a);for(const v of a)top=Math.max(top,Math.abs(v));await new Promise(r=>setTimeout(r,35))}return top})()`);
- await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Drum machine').click()`);await sleep(1500);await click('#layer-add',1200);
+ await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Drum machine').click()`);await sleep(1500);await click('#layer-copy',1200);
  await click('#start',4000);ok('the second layer is the camera',await ev(`!!document.getElementById('video').srcObject&&!platform.photo()`));
  let n=await count(5000);ok('both play',(n[1]||[]).length>4&&(n[2]||[]).length>0,JSON.stringify([n[1]?.length,n[2]?.length]));await shot('camera');
  await ev('L.select(1)');await sleep(1500);ok('the first is a drawing again',await ev(`!!platform.photo()&&platform.board().shapes.length>3&&document.getElementById('start').getAttribute('aria-pressed')==='false'`));

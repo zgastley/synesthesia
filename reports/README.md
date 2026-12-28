@@ -107,5 +107,7 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `stack-code.mjs` writes every layer as text, pastes it back, and makes mistakes in it
 - `layer-examples.mjs` plays each of the layer examples and checks that every layer sounds
 - `example-sources.mjs` picks examples from the camera and the canvas, and goes back with Undo: it needs `cam.mjpeg` in WORK
+- `master-view.mjs` checks Master's tiles, what each row says, and whose beat a stack plays to
+- `pause.mjs` checks that the bars stop with the music and go on from there
 - `teach.mjs` teaches it a color from a photo, names it, wires it, forgets it and brings it back
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

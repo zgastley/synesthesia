@@ -37,7 +37,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  await ev(`navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('','NotAllowedError')}`);await click('#start',600);l=await loud();ok('blocked, it says so and plays on',good(l,'out')&&/blocked/.test(await said()),JSON.stringify(l));
  await ev(`platform.debug.synth.ctx.suspend()`);await sleep(1500);l=await loud();ok('paused audio wakes by itself',good(l,'out'),JSON.stringify(l));
  }else{
- await click('#layer-add',1300);await slow(300);await click('#start',3500);await click('#layer-add',1500);l=await loud();ok('three layers, the camera behind',good(l,'out',0,1,2,3),JSON.stringify(l));
+ await click('#layer-copy',1300);await slow(300);await click('#start',3500);await click('#layer-copy',1500);l=await loud();ok('three layers, the camera behind',good(l,'out',0,1,2,3),JSON.stringify(l));
  for(let i=0;i<3;i++){await ev('platform.debug.restartSound()');await sleep(1500);l=await loud();ok('restarted sound '+(i+1)+' has every layer',good(l,'out',0,1,2,3),JSON.stringify(l))}
  await ev(`document.querySelector('#which-camera').onchange({target:{value:''}})`);await sleep(3000);l=await loud();ok('another camera, everything plays',good(l,'out',0,1,2,3),JSON.stringify(l));
  await ev('L.openSong(true)');await sleep(600);const w=await ev('L.song().wires');for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:'3',code:'Digit3',windowsVirtualKeyCode:51});await sleep(1200);ok('a number key leaves Master alone',await ev('L.song().wires')===w);

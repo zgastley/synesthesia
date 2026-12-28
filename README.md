@@ -78,7 +78,7 @@ The **Camera** examples turn your camera on. Theremin plays higher on the right 
 top, and Dance floor has drums that get busier as you move. After you pick any example you can
 switch it to the canvas, camera or a photo.
 
-The **Layers** examples are several pictures at once, wired to each other. More on those
+**+ Layer** has examples with several pictures at once, wired to each other. More on those
 [below](#layers).
 
 Tempo, key and chords are under **Music**, along with how long shapes play and whether notes
@@ -158,20 +158,23 @@ closes the list. Click a value, like the beat's, to see its choices, or press **
 ## Layers
 
 <div align="center">
-<img src="docs/layers.png" width="720" alt="Master open above three layers. Their pictures are drawn over each other, with each shape numbered by its layer">
+<img src="docs/layers.png" width="720" alt="Master open above three layers, with their pictures in tiles, each with its own line and name">
 </div>
 
 **+ Layer** at the top puts another picture on top of the one you have, and they all play
 together in time. You can have up to eight. Each has its own canvas, camera or photo, mode, sounds
 and wires, so you can loop a drawing under your camera, or put drums under chords.
 
-A new layer starts as a copy of the open one. Click a row to open or close it. Each row has mute
+It can start blank, with an empty canvas, or as a copy of the open layer. Click a row to open or close it. Each row has mute
 (**M**), solo (**S**), a level, a pencil to rename it and **×** to remove it. **Undo** brings a
 removed one back for 30 seconds.
 
 **Master** is the whole song. Tempo, key, chords and the drum beat live there, because every layer
-shares them. Open it to see all the layers over each other, with a number on each shape for the
-layer it's from.
+shares them. Open it to see every layer's picture at once, each in its own tile. Click one to open that layer.
+
+Each row shows its layer's mode and example. Open the layer to change them. The beat comes from the layer with the drums: pick Drum machine over Moonrise and everything plays to
+Drum machine's. If you've set the beat yourself, it stays, and you can still take the example's with
+one click.
 
 Master has wires too, and they can go from one layer to another. Use the layer's name for all of
 it, or add a color for just that one:
@@ -185,7 +188,7 @@ wave(8) -> layer_1.brightness
 
 With more than one layer, wires to `tempo`, `chord.next` and the beat go in Master.
 
-To hear what layers are for, start from one of the four under **Layers**: Rain on the hills, Block
+To hear what layers are for, start from one of the four under **+ Layer → Layer examples**: Rain on the hills, Block
 party, Slow and fast, or Play along, which leaves a layer for your camera.
 
 Layers are still there after a reload, photos too. A camera stays off until you open its layer.

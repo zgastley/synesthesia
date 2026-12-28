@@ -408,6 +408,7 @@ func (e *Engine) Status() Status {
 	e.mu.Lock()
 	wired := e.wired
 	e.mu.Unlock()
+	now = e.Clock.Shown(now)
 	compose := perform.Compose(withWires(e.store.Get(), wired), e.Clock, now, wired)
 	e.mu.Lock()
 	defer e.mu.Unlock()

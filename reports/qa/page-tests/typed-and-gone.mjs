@@ -22,7 +22,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  const press=async(q,ms=500)=>{const p=Array.isArray(q)?q:await at(q);await mouse('mousePressed',p);await sleep(60);await mouse('mouseReleased',p);await sleep(ms);return p};
  const key=async(k,code=k,vk=0,text)=>{await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:k,code,windowsVirtualKeyCode:vk,...(text?{text}:{})});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:k,code,windowsVirtualKeyCode:vk});await sleep(400)};
  const R=(id,k)=>`document.querySelector('[data-layer="${id}"] [data-key="${k}"]')`,names=()=>ev('L.list().map(l=>l.name)'),focus=()=>ev(`(()=>{const e=document.activeElement;return e.closest('.layer')?.dataset.layer+' '+e.dataset.key})()`);
- await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Street').click()`);await sleep(1500);await click('#layer-add',1500);await click('#layer-add',1500);
+ await ev(`[...document.querySelectorAll('#scenes button')].find(b=>b.textContent==='Street').click()`);await sleep(1500);await click('#layer-copy',1500);await click('#layer-copy',1500);
 
  const type=async t=>{await ev(`(()=>{sheet.show(true,true);const b=document.getElementById('wires-code');b.focus();const at=b.value.indexOf('\\n[music]');b.setSelectionRange(at,at)})()`);await cdp('Input.insertText',{text:t+'\n'})};
  const code=()=>ev(`document.getElementById('wires-code').value`),of=id=>ev(`(L.front().id===${id}?platform.state():L.list().find(l=>l.id===${id})).settings.wires||''`),sw=()=>ev('L.song().wires');
