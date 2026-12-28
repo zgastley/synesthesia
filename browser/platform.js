@@ -296,6 +296,7 @@ const stage = el(`
     <div id="screen">
       <div id="view"><div id="frame">
         <video id="video" playsinline muted></video>
+        <canvas id="feed" hidden></canvas>
         <canvas id="photo" hidden></canvas>
         <canvas id="overlay"></canvas>
         <button id="big-play" type="button" aria-label="Play"><span></span></button>
@@ -509,6 +510,20 @@ const overlay = $('overlay');
 // ---- camera ----
 
 const onBoard = () => photo === board.canvas;
+// Some phones play the camera without ever showing it, though its pictures can
+// be read. So on a touch screen it's painted on a canvas over the video.
+const feed = matchMedia('(pointer: coarse)').matches && $('feed');
+function showCamera() {
+  const { videoWidth: vw, videoHeight: vh } = video;
+  if (!feed || !vw) return;
+  const w = Math.min(vw, Math.round(feed.parentElement.clientWidth * (devicePixelRatio || 1)));
+  const h = Math.round(vh * w / vw);
+  if (feed.width !== w || feed.height !== h) { feed.width = w; feed.height = h; }
+  const g = feed.getContext('2d');
+  g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
+  g.drawImage(video, 0, 0, w, h);
+  feed.hidden = false;
+}
 const small = document.createElement('canvas');
 const smallCtx = small.getContext('2d', { willReadFrequently: true });
 let synth = null;
@@ -555,7 +570,7 @@ function closeCamera() {
   $('asleep').hidden = true;
   photo = null;
   photoColors = [];
-  $('photo').hidden = $('scrub').hidden = true;
+  $('photo').hidden = $('scrub').hidden = $('feed').hidden = true;
   $('frame').classList.remove('deck');
   synth?.turn(0, null);
   video.srcObject?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
@@ -1162,6 +1177,7 @@ function nextPicture() {
     if (pictureWaiting !== source) return; // switched between camera and photo meanwhile
     pictureWaiting = null;
     if (!running) return;
+    if (!photo && !paused) showCamera();
     if (busy && performance.now() - sentAt > 3000) busy = false; // its answer got lost
     if (!busy) sentAt = performance.now();
     if (photo && !busy) {
