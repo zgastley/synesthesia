@@ -6,10 +6,10 @@
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs';
 const S=process.argv[2], url=process.argv[3], from=process.argv[5]||'canvas';
 const port=15000+Math.floor(Math.random()*500), sleep=(ms)=>new Promise(r=>setTimeout(r,ms)), SECS=11;
-const ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${mkdtempSync(S+'/prof-')}`,'--no-first-run','--mute-audio','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10','about:blank'],{stdio:'ignore'});
+const ch=spawn(process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${mkdtempSync(S+'/prof-')}`,'--no-first-run','--mute-audio','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10','about:blank'],{stdio:'ignore'});
 let bad=0; const ok=(what,yes,more='')=>{ if(!yes)bad++; console.log(yes?'ok  ':'FAIL',what,more); };
 try{
- let t; for(let i=0;i<50&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
+ let t; for(let i=0;i<200&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
  const ws=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>ws.onopen=r); let id=0; const wait=new Map(); ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.id)wait.get(m.id)?.(m)};
  const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
  const ev=async x=>{const r=await cdp('Runtime.evaluate',{expression:x,awaitPromise:true,returnByValue:true}); if(r.result.exceptionDetails)throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value};

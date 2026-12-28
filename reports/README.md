@@ -64,20 +64,26 @@ came of it. Leave out photos, camera recordings and anyone's saved settings.
 
 ## Page tests
 
-`qa/page-tests` drives the built page in headless Chrome, on a Mac.
+`qa/page-tests` drives the built page in headless Chrome. GitHub runs them all on every
+push to `main` and every pull request, and nothing goes online until they pass. To run
+them here, which takes about 15 minutes, or only some:
 
-    make browser
-    python3 -m http.server 18091 --bind 127.0.0.1 --directory dist/browser
-    node reports/qa/page-tests/features.mjs WORK http://localhost:18091/ 1400x900 tag
+    make site-test
+    python3 reports/qa/run.py
+    python3 reports/qa/run.py --only stack --only teach
 
-`WORK` is any folder for screenshots and browser profiles. It needs two files that
-aren't in the repository: `photo.png`, a colorful picture, and `cam.mjpeg`, a short
-clip that stands in for a camera. `shapes.mjs` also needs `old-synth.js`, the version
-of `browser/synth.js` to compare with, must run from the project folder, and takes
-its sounds from the tag: `fam-round,sub`.
+`qa/run.py` lists what runs, and at which screen sizes. `qa/media` draws the photo and the
+camera clip they look at. A few tests aren't on the list: `clicks`, `covered`,
+`glitch-sounds`, `overload`, `shapes` and `soak` take long, need a busy computer, or
+measure rather than pass or fail. To run one by itself:
 
-To test the version that goes online, use `make site-test` and serve it with its
-headers: `python3 browser/serve.py dist/site-test 18091`.
+    go run ./reports/qa/media WORK
+    python3 browser/serve.py dist/site-test 18091
+    node reports/qa/page-tests/overload.mjs WORK http://localhost:18091/ 1400x900 tag
+
+`WORK` is any folder, for screenshots and browser profiles too. `shapes.mjs` also needs
+`old-synth.js` in it, the version of `browser/synth.js` to compare with, must run from the
+project folder, and takes its sounds from the tag: `fam-round,sub`.
 
 - `hostile.mjs` attacks the page with links, files and broken saved data
 - `monkey.mjs` plays at random; the tag's number is the seed: `mk7 45 camera`
@@ -96,18 +102,19 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `layers.mjs` plays several pictures at once, checks that they keep time, and measures up to eight
 - `master.mjs` wires layers to each other and to the whole song, renames one, and goes back to a single layer
 - `camera-start.mjs` measures real sound while a camera is slow, blocked, stops or never comes, and after the sound restarts (PART=2 for several layers, DARK=1 with a black camera picture)
-- `overload.mjs` gives the computer more sound than it can work out, and checks that the page plays fewer notes and is heard again: it needs `cam.mjpeg` in WORK
+- `overload.mjs` gives the computer more sound than it can work out, and checks that the page plays fewer notes and is heard again
 - `rows.mjs` uses the layers' rows with a real mouse, keys and a finger: renaming, removing and Undo, focus
 - `typed-and-gone.mjs` types code and opens another layer at once, and checks what a layer and Master offer
 - `layers-session.mjs` checks that removed layers leave nothing running and stopping is silent (PART=2: scenes, links, reloads and MIDI with layers)
 - `master-boxes.mjs` wires layers and their colors in Master's patch bay, with a mouse and a finger
-- `layers-camera.mjs` plays a camera layer over a drawn one: it needs `cam.mjpeg` in WORK
+- `layers-camera.mjs` plays a camera layer over a drawn one
 - `two-windows.mjs` saves scenes from two windows and checks that none is lost
 - `stack.mjs` reloads, saves, shares and undoes a stack of layers with a photo in it
 - `stack-code.mjs` writes every layer as text, pastes it back, and makes mistakes in it
 - `layer-examples.mjs` plays each of the layer examples and checks that every layer sounds
-- `example-sources.mjs` picks examples from the camera and the canvas, and goes back with Undo: it needs `cam.mjpeg` in WORK
+- `example-sources.mjs` picks examples from the camera and the canvas, and goes back with Undo
 - `master-view.mjs` checks Master's tiles, what each row says, and whose beat a stack plays to
+- `../webkit/check.py` runs the page in WebKit, as on an iPhone, and checks that finished notes and removed layers stop costing anything
 - `pause.mjs` checks that the bars stop with the music and go on from there
 - `teach.mjs` teaches it a color from a photo, names it, wires it, forgets it and brings it back
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

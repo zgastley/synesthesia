@@ -3,10 +3,10 @@
 import { spawn } from 'node:child_process'; import { writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
 const S=process.argv[2], url=process.argv[3], [W,H]=(process.argv[4]||'1280x800').split('x').map(Number), tag=process.argv[5]||'desk';
 const port=9400+Math.floor(Math.random()*400), prof=mkdtempSync(S+'/prof-');
-const ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${prof}`,'--no-first-run','--mute-audio','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',`--use-file-for-fake-video-capture=${S}/cam.mjpeg`,`--window-size=${W},${H}`,'about:blank'],{stdio:'ignore'});
+const ch=spawn(process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${prof}`,'--no-first-run','--mute-audio','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',`--use-file-for-fake-video-capture=${S}/cam.mjpeg`,`--window-size=${W},${H}`,'about:blank'],{stdio:'ignore'});
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 try{
- let t; for(let i=0;i<50&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
+ let t; for(let i=0;i<200&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
  const ws=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>ws.onopen=r); let id=0; const wait=new Map(); const errs=[];
  ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.id){wait.get(m.id)?.(m);} else if(m.method==='Runtime.exceptionThrown')errs.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text); else if(m.method==='Log.entryAdded'&&m.params.entry.level==='error')errs.push(m.params.entry.text)};
  const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
@@ -51,7 +51,7 @@ try{
  const top=()=>ev(`['colors-card','color-sounds','knobs'].map(i=>Math.round(document.getElementById(i).getBoundingClientRect().top)).join()+' bottom '+Math.round(document.getElementById('colors-off').getBoundingClientRect().bottom)+'/'+innerHeight`);
  await sleep(700);await clickEl('#big-play');await sleep(400);console.log('canvas',await top());await shot('canvas');
  await clickEl('#start');await sleep(1600);console.log('camera',await top());await shot('camera');
- await open(readFileSync(S+'/../users/photos/sonoma.jpg').toString('base64'),'p');await sleep(1200);console.log('photo',await top(),await P());await shot('photo');await clickEl('#draw');await sleep(500);
+ await open(readFileSync(S+'/photo.png').toString('base64'),'p');await sleep(1200);console.log('photo',await top(),await P());await shot('photo');await clickEl('#draw');await sleep(500);
  const sq=async n=>{const [x,y]=await ev(`(()=>{const r=document.querySelector('.color-row[data-color="${n}"] button').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);await click(x,y)};
  await sq('Red');await sleep(400);await pick('Band');await sleep(500);console.log('red off then Band:',await said());
  const wires=()=>ev(`platform.state().settings.wires.split('\\n').filter(l=>l&&l[0]!=='#').join(' ; ')`);await sq('Red');await pick('Drift');await sleep(500);console.log('wires',await wires());await sq('Green');await sleep(1500);console.log('green off',await wires(),'|',await said());await sq('Green');await sleep(400);await pick('Record player');await sleep(400);console.log('bars',await ev(`document.getElementById('bars').selectedOptions[0].text+document.getElementById('bars').disabled`));await pick('Drift');await sleep(300);await set('#style','pulse');await sleep(400);console.log('short notes by hand',await said());await pick('Drift');await sleep(300);

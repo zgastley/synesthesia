@@ -1,0 +1,21 @@
+window.ERR=[];addEventListener("unhandledrejection",e=>ERR.push(String(e.reason)));window.L=platform.layers;window.tap=t=>[...document.querySelectorAll('#scenes button')].find(b=>b.textContent===t).click();window.zz=ms=>new Promise(r=>setTimeout(r,ms));tap('Starlight');await zz(1500);platform.debug.master.out.gain.value=0
+---
+cpu 6 one layer
+---
+await L.add();tap('Drum machine');await zz(1500)
+---
+cpu 8 two layers
+---
+await zz(25000)
+---
+cpu 8 two layers, 35 s on
+---
+await L.drop(2);await zz(3000)
+---
+cpu 6 one again
+---
+for(let i=0;i<4;i++){await L.add();await zz(600);await L.drop(L.front().id);await zz(600)} await zz(3000)
+---
+cpu 6 one, after 4 more came and went
+---
+return "errors:"+JSON.stringify(ERR.slice(0,5))+' notes:'+platform.debug.master.crowd.notes.size
