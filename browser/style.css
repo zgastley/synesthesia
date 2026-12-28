@@ -424,3 +424,32 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
   #tools { margin-top: 10px; }
   #beat-here .muted { display: none; }
 }
+
+/* ---- layers ---- */
+#layers-above, #layers-below { display: grid; gap: 4px; padding: 6px 14px 0; }
+#layers-below { padding-bottom: 8px; }
+#layers-above[hidden], #layers-below[hidden] { display: none; }
+.layer { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.layer.open { border-color: var(--accent); }
+.layer .btn { min-width: 32px; padding: 3px 8px; }
+.layer [data-key=muted][aria-pressed=true] { background: var(--danger); border-color: var(--danger); color: #fff; }
+.layer [data-key=solo][aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.layer input[type=range] { flex: none; width: 130px; margin: 0; }
+.layer-name { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.layer-name i { width: 1.2em; color: var(--muted); font-style: normal; text-align: right; }
+.layer-name canvas { flex: none; width: 64px; height: 36px; border-radius: 4px; }
+.layer-name span, .layer .song { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.layer .song { flex: 1; min-width: 0; }
+@media (min-width: 1000px) {
+  #layers-above, #layers-below { grid-column: 1 / -1; }
+  /* The open layer scrolls by itself, so the other rows stay in reach. */
+  body.layered { height: 100vh; grid-template-rows: auto auto minmax(420px, 1fr) auto; align-items: stretch; }
+  .layered #stage { position: static; max-height: none; min-height: 0; overflow-y: auto; }
+  .layered main { min-height: 0; overflow-y: auto; align-content: start; }
+  .layered #screen { --fit: min(100%, max(380px, (100vh - 620px) * 1.7778)); }
+}
+@media (max-width: 999px) {
+  #layers-above, #layers-below { padding: 4px 16px 0; }
+  .layer input[type=range] { width: 70px; }
+  .layer-name span { display: none; }
+}

@@ -79,14 +79,27 @@ const handlers = {
     else w.resolve(body);
   },
   midi(m) {
-    if (sound.output === 'midi') sendMidi(m);
+    const back = m.layer !== front.id && layers.find((l) => l.id === m.layer);
+    if (back) {
+      if (sound.output === 'midi') sendMidi(m);
+      else if (back.synth) {
+        back.synth.root = back.settings.arrangement === 'band' ? 0 : back.settings.harmony.root;
+        back.synth.midi(m.port, soundFor(m.port, back), m.status, m.a, m.b, m.object);
+      }
+    } else if (sound.output === 'midi') sendMidi(m);
     else if (synth && settings) {
       synth.root = settings.arrangement === 'band' ? 0 : settings.harmony.root;
       synth.midi(m.port, soundFor(m.port), m.status, m.a, m.b, m.object);
     }
   },
   objects(m) {
+    if (m.layer !== front.id || m.behind) {
+      const back = m.layer !== front.id && layers.find((l) => l.id === m.layer);
+      if (back?.synth) { back.synth.tempo = m.bpm; back.synth.outlines(filled(back, m.objects)); }
+      return;
+    }
     busy = false;
+    deck.clock = { beat: m.beat, at: performance.now(), bpm: m.bpm };
     if (m.camera) {
       const took = performance.now() - sentAt;
       if (small.width > 640) slow += (took - slow) * 0.1; // at 640 there's nothing left to lower
@@ -103,7 +116,9 @@ const handlers = {
     if (!!m.camera === !!photo) return; // from before a switch between camera and photo
     if (running) draw(paused && !photo ? m.objects.map((o) => ({ ...o, sounding: false })) : m.objects);
   },
+  load(m) { layerLoad = m; },
   peek(m) {
+    if (m.layer !== front.id) return;
     if (m.at < 0) { photoColors = byName(m.objects); window.wires?.refresh(); if (m.isNew) window.scenes?.pictureChanged(); } else if (photo && paused) draw(m.objects);
   },
   crash(m) {
@@ -115,6 +130,14 @@ const handlers = {
     fail(`${m.error} Reload the page to try again.`);
   },
 };
+// filled gives a layer's objects their outlines, which are only sent when they change.
+const filled = (layer, objects) => {
+  const known = layer.shapes;
+  layer.shapes = new Map(objects.map((o) => [o.id, o.shape || known.get(o.id)]));
+  for (const o of objects) o.shape = layer.shapes.get(o.id);
+  return objects;
+};
+let layerLoad = null; // how hard the layers behind make the worker work
 worker.onmessage = ({ data }) => handlers[data.type](data);
 worker.onerror = () => handlers.crash({ error: "The instrument couldn't load." });
 // Black, white and grays used to start out off. Settings from then that never
@@ -153,6 +176,7 @@ window.platform = {
       settings = res;
       if (method !== 'GET') store.set(SETTINGS_KEY, JSON.stringify(res));
       synth?.setRoom(sound.room, settings.tempo.bpm, sound.wear);
+      shareSong();
       renderSounds();
       if (method !== 'GET') { window.desk?.draw(); window.scenes?.draw(); showTools(); }
     }
@@ -188,7 +212,7 @@ window.platform = {
   kits: KITS,
   glitches: GLITCHES,
   soundTab: (id) => soundTab(id),
-  setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; saveSound(); },
+  setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; for (const l of layers) if (l.sound) l.sound.kit = sound.kit; saveSound(); },
   boxes: () => sound.boxes,
   setBoxes(b) { sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
   setLevels(l) { sound.levels = cleanLevels(l); saveSound(); mix(); },
@@ -212,6 +236,10 @@ window.platform = {
     await ask('POST', '/api/panic');
     if (sound.keepTempo) delete next.tempo;
     next.beat = { glitch: 0, glitch_kind: 'mix', ...(next.beat || { style: 'off' }) }; // from before there were glitches, or beats
+    if (layers.length > 1) { // the song's stay, for the other layers
+      for (const k of ['tempo', 'harmony', 'compose', 'beat']) delete next[k];
+      kit = sound.kit;
+    }
     if (next.play) next.play = { repeat_sync: false, ...next.play }; // scenes saved before it existed
     const res = await this.api('PATCH', '/api/settings', next);
     sound.colors = Object.fromEntries(Object.entries(colors || {}).filter(([, v]) => Object.hasOwn(INSTRUMENTS, v)));
@@ -262,7 +290,7 @@ window.platform = {
   play: () => setPaused(false),
   // For record.js: the sound's way out, and the picture as it's shown, without
   // the marks for moving shapes.
-  sound() { wakeSynth(); return { ctx: synth.ctx, out: synth.out }; },
+  sound() { wakeSynth(); return { ctx: synth.ctx, out: master.out }; },
   pictureSize() {
     const p = photo ? $('photo') : video;
     return p.width && photo ? [p.width, p.height] : [video.videoWidth || 1280, video.videoHeight || 720];
@@ -622,22 +650,35 @@ function closeCamera() {
 
 function wakeSynth() {
   if (!synth) { // browsers only allow sound after a click
-    synth = new Synth();
-    synth.out.gain.value = loudness();
-    if (settings) synth.setRoom(sound.room, settings.tempo.bpm, sound.wear);
-    synth.setEffects(sound.echo, sound.space);
-    synth.shapely = sound.shape;
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    master = { in: ctx.createGain(), out: ctx.createGain() };
+    master.in.connect(master.out).connect(ctx.destination);
+    synth = makeSynth(front, settings, sound, ctx);
     setSolo(solo);
     mix();
     synth.muted = sound.muted;
-    synth.loadGlitch().catch((err) => console.warn('no glitches:', err));
-    synth.loadScratch().catch((err) => console.warn('no scratching:', err));
+    for (const l of layers) if (l !== front) wakeLayer(l); // the sound was restarted
+    mixLayers();
     // The system can pause audio, e.g. when headphones are unplugged.
     synth.ctx.onstatechange = wake;
     // An iPhone's silent switch would mute it otherwise.
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* it keeps its own way */ }
   }
   wake();
+}
+
+let master = null; // where every layer's sound comes together
+function makeSynth(layer, set, snd, ctx) {
+  layer.fader = ctx.createGain();
+  layer.fader.connect(master.in);
+  const s = new Synth(ctx, layer.fader);
+  s.out.gain.value = loudness();
+  if (set) s.setRoom(snd.room, set.tempo.bpm, snd.wear);
+  s.setEffects(snd.echo, snd.space);
+  s.shapely = snd.shape;
+  s.loadGlitch().catch((err) => console.warn('no glitches:', err));
+  s.loadScratch().catch((err) => console.warn('no scratching:', err));
+  return s;
 }
 
 // wake keeps the sound on. Browsers hold it back until the page has been
@@ -648,6 +689,158 @@ function wake() {
   $('asleep').hidden = !running || synth.ctx.state === 'running';
 }
 for (const type of ['pointerup', 'keydown']) document.addEventListener(type, wake);
+
+// ---- layers ----
+// Several pictures playing together, each with its own sounds and wires. The
+// one in front is what the rest of this file is about; the others wait in this
+// list with everything of theirs, and the worker plays them.
+
+const OWN = ['room', 'echo', 'space', 'wear', 'shape', 'scan', 'cameraScan', 'lastLine', 'kit', 'boxes', 'levels', 'lock', 'colors']; // of sound, a layer's own
+const MOST_LAYERS = 8;
+let front = { id: 1, name: 'Layer 1', level: 1, muted: false, solo: false };
+let layers = [front];
+let switching = Promise.resolve(); // one at a time
+
+function wakeLayer(l) {
+  l.synth = makeSynth(l, l.settings, l.sound, synth.ctx);
+  l.synth.tempo = deck.bpm;
+  setLevelsOf(l.synth, l.settings, l.sound);
+}
+function mixLayers() {
+  if (!synth) return;
+  if (layers.length > 1 && !master.limiter) { // together they can be too much
+    master.limiter = new DynamicsCompressorNode(synth.ctx, { threshold: -6, ratio: 8, attack: 0.005, release: 0.2, knee: 6 });
+    master.in.disconnect();
+    // It makes up for what it takes away, so take that back.
+    master.in.connect(master.limiter).connect(new GainNode(synth.ctx, { gain: 0.7 })).connect(master.out);
+  }
+  const solo1 = layers.some((l) => l.solo);
+  for (const l of layers) l.fader?.gain.setTargetAtTime(l.muted || (solo1 && !l.solo) ? 0 : l.level ** 2, synth.ctx.currentTime, 0.02);
+}
+const playLayers = () => worker.postMessage({ type: 'play', on: !paused, beat: deck.on ? deck.head * deck.beats : 0, beats: deck.on ? deck.beats : 0 });
+// shareSong gives the others what the whole song has in common, as the worker has.
+function shareSong() {
+  for (const l of layers) {
+    if (l === front || !l.settings) continue;
+    const { tempo, harmony, compose, beat } = structuredClone(settings);
+    const was = l.settings.tempo.bpm;
+    Object.assign(l.settings, { tempo, harmony, compose, beat });
+    if (was !== tempo.bpm) l.synth?.setRoom(l.sound.room, tempo.bpm, l.sound.wear);
+    setLevelsOf(l.synth, l.settings, l.sound);
+  }
+  window.layers?.draw();
+}
+// setAside puts what's in front in its place in the list.
+function setAside() {
+  Object.assign(front, {
+    synth, settings, solo1: solo, shapes, head: deck.head, beats: deck.on ? deck.beats : 0,
+    sound: structuredClone(Object.fromEntries(OWN.map((k) => [k, sound[k]]))),
+    drawing: board.shapes, past: board.past, pasts: board.pasts, song: board.song,
+    from: onBoard() ? 'canvas' : photo ? 'photo' : 'camera', photo: onBoard() ? null : photo, scenes: window.scenes.swap(),
+  });
+}
+async function toFront(next) {
+  if (next === front) return;
+  document.activeElement?.blur();
+  await window.panel.flush();
+  deck.letGo();
+  synth?.turn(0, null);
+  setAside();
+  if (front.from === 'camera') closeCamera();
+  const line = front.beats;
+  front = next;
+  worker.postMessage({ type: 'front', id: next.id, beats: line });
+  Object.assign(sound, structuredClone(next.sound));
+  ({ synth, settings, shapes, solo1: solo } = next);
+  Object.assign(board, { shapes: next.drawing, past: next.past, pasts: next.pasts, song: next.song, picked: -1, drag: null });
+  board.paint();
+  board.keep();
+  window.scenes.swap(next.scenes);
+  busy = false;
+  drawn = [];
+  lastSeen.clear();
+  Object.assign(deck, { hand: null, frozen: false, stopping: 0, peeked: null, last: performance.now() });
+  if (!paused && deck.on && deck.clock) deck.head = wrap((deck.clock.beat + (deck.last - deck.clock.at) / 60000 * deck.clock.bpm) / deck.beats);
+  else deck.head = next.head;
+  deck.from = deck.head;
+  deck.v = paused || !deck.on ? 0 : deck.bpm / 60 / deck.beats;
+  photo = next.photo || board.canvas;
+  present(photo);
+  boardMoved = false;
+  if (next.isNew) sendPhoto(false);
+  photoDetail = settings.detection.process_width;
+  next.isNew = false;
+  worker.postMessage({ type: 'peek', at: -1 });
+  deck.show();
+  run();
+  store.set(SETTINGS_KEY, JSON.stringify(settings));
+  saveSound();
+  renderSounds();
+  showTools();
+  window.wires?.forget();
+  window.panel.use(settings);
+  window.wires?.refresh();
+  window.scenes.draw();
+  window.layers?.draw();
+  if (next.from === 'camera') start();
+}
+window.platform.layers = {
+  most: MOST_LAYERS,
+  list: () => layers,
+  front: () => front,
+  load: () => layerLoad,
+  // picture draws a layer's picture, with its line.
+  picture(l, g, w, h) {
+    const on = l === front;
+    const what = on ? (photo || (video.videoWidth ? video : null)) : l.photo || null;
+    g.fillStyle = Board.BACKGROUND;
+    g.fillRect(0, 0, w, h);
+    if (what) g.drawImage(what, 0, 0, w, h);
+    else if (!on && l.from !== 'camera') {
+      g.save();
+      g.scale(w / Board.WIDTH, h / Board.HEIGHT);
+      for (const s of l.drawing) { g.fillStyle = Board.PAINTS[s.color]; g.fill(board.path(s)); }
+      g.restore();
+    }
+    const beats = on ? 0 : l.beats;
+    if (!on && !paused && beats && deck.clock) l.head = wrap((deck.clock.beat + (performance.now() - deck.clock.at) / 60000 * deck.clock.bpm) / beats);
+    if (on ? deck.on : beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : l.head) * w - 1, 0, 2, h); }
+  },
+  select: (id) => (switching = switching.then(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); }, () => {})),
+  add: () => (switching = switching.then(async () => {
+    if (layers.length >= MOST_LAYERS) return;
+    await window.panel.flush();
+    wakeSynth();
+    setAside();
+    const id = Math.max(...layers.map((l) => l.id)) + 1;
+    const l = {
+      ...front, id, name: `Layer ${id}`, level: 1, muted: false, solo: false, synth: null, fader: null, isNew: front.from === 'camera',
+      ...structuredClone({ settings, sound: front.sound, drawing: board.shapes }), shapes: new Map(), past: [], pasts: new Map(), solo1: [],
+      from: front.from === 'camera' ? 'canvas' : front.from, scenes: { ...front.scenes, befores: [] },
+    };
+    layers.push(l);
+    worker.postMessage({ type: 'add', id });
+    wakeLayer(l);
+    mixLayers();
+    playLayers();
+    await toFront(l);
+  }, () => {})),
+  drop: (id) => (switching = switching.then(async () => {
+    const i = layers.findIndex((l) => l.id === id);
+    if (i < 0 || layers.length < 2) return;
+    const l = layers[i];
+    if (l === front) await toFront(layers[i ? i - 1 : 1]);
+    layers = layers.filter((x) => x !== l);
+    worker.postMessage({ type: 'drop', id });
+    l.synth?.close();
+    l.fader?.disconnect();
+    mixLayers();
+    window.layers?.draw();
+  }, () => {})),
+  set(id, what) { Object.assign(layers.find((l) => l.id === id), what); mixLayers(); window.layers?.draw(); },
+  volume: (v) => { if (v !== undefined) { sound.volume = v; saveSound(); renderMute(); mix(); } return sound.volume; },
+  paused: () => paused,
+};
 
 // ---- photos ----
 
@@ -668,6 +861,18 @@ function showPhoto(picture) {
   closeCamera();
   photo = picture;
   deck.show();
+  present(picture);
+  $('problem').textContent = '';
+  $('which-camera').hidden = true;
+  showTools();
+  cameraNote('');
+  sendPhoto();
+  deck.reset();
+  run();
+}
+
+// present puts a picture on the screen.
+function present(picture) {
   // Enough to look good on screen; detection gets a smaller copy.
   const show = $('photo');
   const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
@@ -676,13 +881,6 @@ function showPhoto(picture) {
   show.getContext('2d').drawImage(picture, 0, 0, show.width, show.height);
   show.hidden = false;
   $('screen').style.setProperty('--ar', picture.width / picture.height);
-  $('problem').textContent = '';
-  $('which-camera').hidden = true;
-  showTools();
-  cameraNote('');
-  sendPhoto();
-  deck.reset();
-  run();
 }
 
 // ---- canvas ----
@@ -884,11 +1082,13 @@ function setPaused(to) {
     deck.lift();
     ask('POST', '/api/panic').catch(() => {});
   }
+  if (layers.length > 1) playLayers();
   showPlay();
 }
 // alignBeat keeps the clock's bars with the line, so the beat starts where the
 // picture does. Without a line it starts a bar now.
 function alignBeat(beat = deck.on ? deck.head * deck.beats : 0) {
+  if (layers.length > 1) return; // then the line keeps to the clock
   if (settings && settings.beat.style !== 'off') ask('POST', '/api/align', { beat, at: performance.timeOrigin + performance.now() }).catch(() => {});
 }
 function showPlay() {
@@ -912,6 +1112,7 @@ $('freeze').onclick = () => setFrozen(!deck.frozen);
 $('stop').append(icon('stop'));
 $('stop').onclick = () => {
   setPaused(true);
+  if (layers.length > 1) worker.postMessage({ type: 'play', on: false, beat: -1, beats: 0 });
   deck.reset();
   synth?.turn(0, null);
   ask('POST', '/api/panic').catch(() => {});
@@ -1009,7 +1210,13 @@ const deck = {
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
-    const own = paused || this.frozen ? 0 : this.bpm / 60 / this.beats;
+    let own = paused || this.frozen ? 0 : this.bpm / 60 / this.beats;
+    // With other layers playing, the line keeps to the clock they share.
+    if (own && this.hand === null && layers.length > 1 && this.clock) {
+      const at = (this.clock.beat + (now - this.clock.at) / 60000 * this.clock.bpm) / this.beats;
+      const off = at - this.head - Math.round(at - this.head);
+      if (Math.abs(off) > 0.0005) own += Math.max(-1, Math.min(1, off * 4));
+    }
     if (this.hand !== null) {
       // The picture is a loop, so the short way round is the way it went.
       const moved = this.hand - this.head - Math.round(this.hand - this.head);
@@ -1464,7 +1671,7 @@ function renderMute() {
   $('mute').setAttribute('aria-label', 'Mute');
   $('mute').setAttribute('aria-pressed', sound.muted);
   $('mute').title = sound.muted ? 'Unmute (M)' : 'Mute (M)';
-  synth?.out.gain.setTargetAtTime(loudness(), synth.ctx.currentTime, 0.02);
+  for (const s of [synth, ...layers.filter((l) => l !== front).map((l) => l.synth)]) s?.out.gain.setTargetAtTime(loudness(), s.ctx.currentTime, 0.02);
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) wake();
@@ -1536,6 +1743,7 @@ function restartSound() {
   const old = synth;
   synth = null;
   old.ctx.onstatechange = null;
+  for (const l of layers) l.synth = null;
   old.ctx.close().catch(() => {});
   wakeSynth();
   ask('POST', '/api/panic').catch(() => {});
@@ -1543,23 +1751,24 @@ function restartSound() {
 
 // ---- sounds ----
 
-const colorOf = (port) => settings.colors.find((c) => c.port === port)?.name || port;
-const roleOf = (color) => (settings.arrangement === 'band' ? settings.band.roles[color] || 'off' : '');
-const soundFor = (port) => {
-  if (port === settings.beat.port) return sound.kit || ROOMS[sound.room].sounds.drum;
-  const color = colorOf(port);
-  return synth.sound(color, roleOf(color), sound.colors[color]);
+const colorOf = (port, set = settings) => set.colors.find((c) => c.port === port)?.name || port;
+const roleOf = (color, set = settings) => (set.arrangement === 'band' ? set.band.roles[color] || 'off' : '');
+const soundFor = (port, of = { settings, sound, synth }) => { // of: a layer
+  if (port === of.settings.beat.port) return of.sound.kit || ROOMS[of.sound.room].sounds.drum;
+  const color = colorOf(port, of.settings);
+  return of.synth.sound(color, roleOf(color, of.settings), of.sound.colors[color]);
 };
 
 // ---- mixer ----
 
 // mix puts the faders where the settings are, and the sound with them.
+const setLevelsOf = (s, set, snd) => s?.setLevels(new Map([...set.colors.filter((c) => c.enabled).map((c) => [c.port, snd.levels[c.name] ?? 1]), [set.beat.port, Math.max(1, set.beat.level)]]), set.beat.port);
 const strips = new Map(); // id: { row, fader, port }
 function mix() {
   if (!settings) return;
   const colors = settings.colors.filter((c) => c.enabled);
   const { beat } = settings;
-  synth?.setLevels(new Map([...colors.map((c) => [c.port, sound.levels[c.name] ?? 1]), [beat.port, Math.max(1, beat.level)]]), beat.port);
+  setLevelsOf(synth, settings, sound);
   const want = [['beat', 'Beat'], ...colors.map((c) => [`color ${c.name}`, c.name.replace(/_/g, ' '), c]), ['all', 'All']];
   if (want.map(([id]) => id).join() !== [...strips.keys()].join()) {
     strips.clear();
@@ -1858,5 +2067,5 @@ $('more-settings').after(el('<p id="legal" class="muted">© 2024–2026 <a href=
   dark.addEventListener('change', show);
   show();
 }
-DEV: window.platform.debug = { get synth() { return synth; }, handlers, small, sound, deck, board, restartSound, get paused() { return paused; } }; // for tests and the console
+DEV: window.platform.debug = { get master() { return master; }, get synth() { return synth; }, handlers, small, sound, deck, board, restartSound, get paused() { return paused; } }; // for tests and the console
 })();

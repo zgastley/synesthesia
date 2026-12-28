@@ -89,7 +89,10 @@ type Engine struct {
 	Playhead *wires.Playhead
 	// Paused says the music is stopped and only being scratched, so the beat
 	// waits. Set it like Steady.
-	Paused    bool
+	Paused bool
+	// Follows says another engine sharing this Clock sets its tempo and plays
+	// the beat. Set it like Steady.
+	Follows   bool
 	beat      perform.Beat
 	dynamic   clock.Dynamic
 	tempoAt   time.Time // when a wire last moved the tempo; zero when none has it
@@ -215,9 +218,13 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 	s = withWires(s, wired)
 	e.performer.Wires, e.performer.Still = wired, e.Steady
 	e.performer.Resting = e.Steady && !e.Paused && (e.Playhead == nil || e.Playhead.Speed == 0)
-	e.updateTempo(now, s, objects, wired.Tempo)
+	if !e.Follows {
+		e.updateTempo(now, s, objects, wired.Tempo)
+	}
 	e.performer.Step(now, s, e.Clock, objects, events)
-	e.beat.Step(now, s, e.Clock, wired, e.Voices, e.Paused)
+	if !e.Follows {
+		e.beat.Step(now, s, e.Clock, wired, e.Voices, e.Paused)
+	}
 	e.sendWires(s, wired)
 	e.Voices.Tick(now)
 

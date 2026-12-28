@@ -185,7 +185,7 @@ const PULSES = { thin: pulse(0.125), quarter: pulse(0.25), square: pulse(0.5) };
 const PLUCKED = Float32Array.from({ length: 1025 }, (_, i) => Math.exp(-5 * i / 1024));
 
 class Synth {
-  constructor(ctx = new AudioContext({ latencyHint: 'interactive' })) {
+  constructor(ctx = new AudioContext({ latencyHint: 'interactive' }), to = ctx.destination) {
     this.ctx = ctx;
     this.voices = new Map(); // "port/channel/note" → { stop(t) }
     this.ports = new Map(); // port → what wires do to it
@@ -209,6 +209,7 @@ class Synth {
       return n;
     };
     this.node = node;
+    const always = this.always = []; // what never stops by itself
 
     this.bus = node('createGain'); // melodic parts and drums
     this.ducked = node('createGain'); // parts that make way for the kick
@@ -257,30 +258,34 @@ class Synth {
     this.meter = node('createAnalyser');
     this.crowd = node('createGain');
     this.mix.connect(this.crowd).connect(this.drive).connect(shaper).connect(this.trim).connect(this.top).connect(low).connect(limiter)
-      .connect(this.out).connect(this.meter).connect(ctx.destination);
+      .connect(this.out).connect(this.meter).connect(to);
     this.drumsOut.connect(this.drive);
     this.wobble = node('createGain', { gain: 0 }); // cents, added to every oscillator
     for (const [rate, depth] of [[0.37, 0.7], [0.83, 0.3]]) {
       const lfo = node('createOscillator', { frequency: rate });
       lfo.connect(node('createGain', { gain: depth })).connect(this.wobble);
       lfo.start();
+      always.push(lfo);
     }
     this.hiss = node('createGain', { gain: 0 });
     const hiss = node('createBufferSource', { buffer: this.noise, loop: true });
     hiss.connect(node('createBiquadFilter', { type: 'bandpass', frequency: 4500, Q: 0.4 })).connect(this.hiss).connect(this.mix);
     hiss.start();
+    always.push(hiss);
 
     // A scratched record: the same pops each turn.
     this.crackle = node('createGain', { gain: 0 });
     const pops = node('createBufferSource', { buffer: scratches(ctx), loop: true });
     pops.connect(node('createBiquadFilter', { type: 'bandpass', frequency: 2500, Q: 0.5 })).connect(this.crackle).connect(this.mix);
     pops.start();
+    always.push(pops);
     // Movements that notes share, as the players of one instrument would.
     this.turns = Object.fromEntries(Object.entries({ slow: 0.8, fast: 6.2, tremolo: 5.6, breath: 4.8 }).map(([name, rate]) => {
       const lfo = node('createOscillator', { frequency: rate });
       const later = node('createDelay', { maxDelayTime: 1, delayTime: 0.25 / rate }); // an organ's speaker: pitch and loudness peak apart
       lfo.connect(later);
       lfo.start();
+      always.push(lfo);
       return [name, { now: lfo, later }];
     }));
     this.drips = drips(ctx);
@@ -291,6 +296,15 @@ class Synth {
     this.limiter = limiter;
     this.scratch = null; // see loadScratch
     this.setRoom('Dusk', 90);
+  }
+
+  // close ends it for good, leaving the audio context to the others.
+  close() {
+    this.silence();
+    this.meter.disconnect();
+    for (const s of this.always) s.stop();
+    for (const c of this.touches.values()) { c.bend.stop(); c.press.stop(); }
+    for (const p of this.ports.values()) for (const s of [p.loud, p.dark, p.open, p.edge, p.bend, p.heard]) s.stop();
   }
 
   // loadScratch puts the record (scratch.js) between the mix and the

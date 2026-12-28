@@ -105,9 +105,33 @@ const parts = (names) => {
   return usual;
 };
 
-let mine = {};
-try { mine = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(KEY)) || {}).filter(([, s]) => s?.settings)); } catch { /* none kept */ }
-const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { platform.notKept(); } };
+// The player's scenes. Another window may have saved some since, so what's
+// changed here goes on top of what's kept, not in its place.
+const stored = () => {
+  try { return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(KEY)) || {}).filter(([, s]) => s?.settings)); } catch { return {}; }
+};
+let mine = stored();
+let seen = { ...mine }; // as kept when last looked at
+function keep() {
+  const theirs = stored();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const added = Object.entries(theirs).filter(([k, s]) => !Object.hasOwn(mine, k) && !same(s, seen[k]));
+  for (const k of Object.keys(mine)) {
+    if (!same(mine[k], seen[k])) continue; // changed here
+    if (Object.hasOwn(theirs, k)) mine[k] = theirs[k];
+    else delete mine[k];
+  }
+  for (const [k, s] of added) mine[k] = s;
+  try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { platform.notKept(); }
+  seen = { ...mine };
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== KEY) return;
+  mine = stored();
+  seen = { ...mine };
+  if (active.startsWith('mine:') && !Object.hasOwn(mine, active.slice(5))) active = '';
+  draw();
+});
 const GUEST_KEY = 'chromesthesia-before-link';
 
 let active = ''; // the scene last tapped
@@ -557,5 +581,13 @@ async function open() {
 // itsDrawing is the last example's drawing, for Start over.
 const itsDrawing = () => platform.exampleDrawing(last);
 
-window.scenes = { itsDrawing, draw, open, begin, pictureChanged };
+// swap changes which layer the scenes are about: it returns what was so, to give
+// back later.
+function swap(next) {
+  const was = { active, activeKey, activeDrawing, befores, stock, stockBeat, last, kept, did, lost };
+  if (next) ({ active, activeKey, activeDrawing, befores, stock, stockBeat, last, kept, did, lost } = next);
+  return was;
+}
+
+window.scenes = { itsDrawing, swap, draw, open, begin, pictureChanged };
 })();

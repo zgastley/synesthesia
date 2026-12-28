@@ -18,7 +18,17 @@
 //	chroma.api(method, path, body)    the control panel's API (see instrument/web)
 //	chroma.cameraNote(text)           why there's no picture ("" = there is one)
 //
-// MIDI arrives at the global function onMidi(port, status, data1, data2).
+// The picture being played may be one of several layers. The others play too,
+// each its own drawing or photo, all on one clock:
+//
+//	chroma.add(id)                    a new layer: a copy of the one in front
+//	chroma.front(id, beats)           bring a layer to the front, for everything above;
+//	                                  the one there goes on by itself, its line crossing in beats (0 = no line)
+//	chroma.play(on, beat, beats)      start or stop the layers behind, from beat of a line that takes beats
+//	chroma.step(id)                   play what a layer behind has just crossed
+//	chroma.drop(id)                   remove a layer
+//
+// MIDI arrives at the global function onMidi(port, status, data1, data2, object, layer).
 package main
 
 import (
@@ -39,6 +49,12 @@ import (
 )
 
 type app struct {
+	id     int
+	beats  float64       // how long its line takes, while it's behind
+	head   float64       // where its line was
+	camera bool          // it plays the camera, not a photo
+	done   chan struct{} // closed when it's removed
+
 	shown map[uint64]*scene.Shape // outlines the page has, by object
 	store *settings.Store
 	eng   *engine.Engine
@@ -54,13 +70,13 @@ type app struct {
 	photoSettings *settings.Settings // the settings it was found with
 }
 
-type midiOut struct{}
+type midiOut struct{ layer int }
 
 func (o midiOut) Send(port string, msg []byte) error { return o.SendFor(0, port, msg) }
 
 // SendFor says whose note it is, so the page can give it that object's shape.
-func (midiOut) SendFor(object uint64, port string, msg []byte) error {
-	args := []any{port, 0, 0, 0, int(object)}
+func (o midiOut) SendFor(object uint64, port string, msg []byte) error {
+	args := []any{port, 0, 0, 0, int(object), o.layer}
 	for i := range min(3, len(msg)) {
 		args[i+1] = int(msg[i])
 	}
@@ -137,14 +153,24 @@ func (a *app) start(saved, v1Colors string) error {
 	}
 	a.fresh.Normalize()                // as the store would, so the two compare equal
 	a.store = settings.NewStore(s, "") // the page keeps them between visits
-	a.eng = engine.New(a.store, midiOut{})
-	go func() { // notes on the beat can't wait for the next picture
+	a.eng = engine.New(a.store, midiOut{a.id})
+	a.tick()
+	return nil
+}
+
+// tick plays notes that are due: those on the beat can't wait for the next picture.
+func (a *app) tick() {
+	a.done = make(chan struct{})
+	go func() {
 		for {
-			time.Sleep(4 * time.Millisecond)
-			a.eng.Voices.Tick(time.Now())
+			select {
+			case <-a.done:
+				return
+			case <-time.After(4 * time.Millisecond):
+				a.eng.Voices.Tick(time.Now())
+			}
 		}
 	}()
-	return nil
 }
 
 func (a *app) take(px js.Value, w, h int) {
@@ -156,6 +182,7 @@ func (a *app) take(px js.Value, w, h int) {
 
 // loadPhoto keeps a photo for scan.
 func (a *app) loadPhoto(px js.Value, w, h int, drawing bool) {
+	a.camera = false
 	a.eng.Drawing = drawing
 	a.take(px, w, h)
 	a.photoW, a.photoH, a.photoSettings = w, h, nil
@@ -222,12 +249,13 @@ func (a *app) scan(from, to, speed float64) string {
 	}
 	a.eng.Steady, a.eng.Live = true, false
 	a.eng.Process(f, now)
-	return toJSON(map[string]any{"objects": a.inView(a.photoW, a.photoH), "bpm": a.eng.Clock.BPM(), "wires": a.eng.WireReadings(), "live": a.eng.Moving()})
+	return toJSON(map[string]any{"objects": a.inView(a.photoW, a.photoH), "bpm": a.eng.Clock.BPM(), "beat": a.eng.Clock.Beat(now), "wires": a.eng.WireReadings(), "live": a.eng.Moving()})
 }
 
 // frame plays one camera picture, or the part of it a line crossing it has
 // just passed (from < 0 = no line), and reports what's in view.
 func (a *app) frame(px js.Value, w, h int, from, to, speed float64) string {
+	a.camera = true
 	a.take(px, w, h)
 	start := time.Now()
 	a.det.Still = false
@@ -241,7 +269,7 @@ func (a *app) frame(px js.Value, w, h int, from, to, speed float64) string {
 	}
 	a.eng.Process(under(f, from, to), detected)
 	a.eng.RecordStage("engine", time.Since(detected))
-	return toJSON(map[string]any{"objects": a.inView(w, h), "bpm": a.eng.Clock.BPM(), "wires": a.eng.WireReadings(), "live": a.eng.Moving()})
+	return toJSON(map[string]any{"objects": a.inView(w, h), "bpm": a.eng.Clock.BPM(), "beat": a.eng.Clock.Beat(time.Now()), "wires": a.eng.WireReadings(), "live": a.eng.Moving()})
 }
 
 type object struct {
@@ -395,7 +423,8 @@ func toJSON(v any) string {
 }
 
 func main() {
-	a := &app{}
+	a := &app{id: 1} // the layer in front
+	all := &layers{list: []*app{a}, held: -1}
 	js.Global().Set("chroma", js.ValueOf(map[string]any{
 		"start": js.FuncOf(func(_ js.Value, v []js.Value) any {
 			if err := a.start(v[0].String(), v[1].String()); err != nil {
@@ -417,9 +446,38 @@ func main() {
 		}),
 		"peek": js.FuncOf(func(_ js.Value, v []js.Value) any { return a.peek(v[0].Float()) }),
 		"api": js.FuncOf(func(_ js.Value, v []js.Value) any {
-			return toJSON(a.api(v[0].String(), v[1].String(), v[2].String()))
+			r := a.api(v[0].String(), v[1].String(), v[2].String())
+			if m := v[0].String(); m != "GET" && v[1].String() == "/api/settings" && r.Error == "" {
+				all.share(a)
+			}
+			return toJSON(r)
 		}),
 		"cameraNote": js.FuncOf(func(_ js.Value, v []js.Value) any { a.eng.SetCameraNote(v[0].String()); return nil }),
+		"add":        js.FuncOf(func(_ js.Value, v []js.Value) any { all.add(v[0].Int(), a); return nil }),
+		"front": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if next := all.get(v[0].Int()); next != nil {
+				a.beats = v[1].Float()
+				a.head = all.at(a, time.Now())
+				a = next
+			}
+			return nil
+		}),
+		"play": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			all.play(a, v[0].Truthy(), v[1].Float(), v[2].Float())
+			return nil
+		}),
+		"step": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if l := all.get(v[0].Int()); l != nil && l != a && all.playing {
+				return all.step(l)
+			}
+			return ""
+		}),
+		"drop": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if l := all.get(v[0].Int()); l != nil && l != a {
+				all.drop(l)
+			}
+			return nil
+		}),
 	}))
 	select {}
 }

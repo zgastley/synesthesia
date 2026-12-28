@@ -92,4 +92,7 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `examples.mjs` plays every example, tries every mode on a drawing of your own, and goes back with Undo: end with `1`, `2` or `3`
 - `code-panel.mjs` opens the code from the top of the page, edits it and undoes it
 - `suggest.mjs` types code with real key presses and takes the suggestions, with Enter, Tab, arrows and taps
+- `layers.mjs` plays several pictures at once, checks that they keep time, and measures up to eight
+- `layers-camera.mjs` plays a camera layer over a drawn one: it needs `cam.mjpeg` in WORK
+- `two-windows.mjs` saves scenes from two windows and checks that none is lost
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

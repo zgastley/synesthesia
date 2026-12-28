@@ -8,19 +8,45 @@ importScripts('wasm_exec.js');
 // Notes played by a picture wait until its objects have been sent, so the page
 // knows the shape of each one's object.
 let held = null;
-self.onMidi = (port, status, a, b, object) => {
-  const m = { type: 'midi', port, status, a, b, object };
+self.onMidi = (port, status, a, b, object, layer) => {
+  const m = { type: 'midi', port, status, a, b, object, layer };
   if (held) held.push(m); else postMessage(m);
 };
 function objects(play, more) {
   held = [];
   try {
-    postMessage({ type: 'objects', ...more, ...JSON.parse(play()) });
+    const found = play();
+    if (found) postMessage({ type: 'objects', layer: front, ...more, ...JSON.parse(found) });
   } finally {
     const notes = held;
     held = null;
     for (const m of notes) postMessage(m);
   }
+}
+
+// Layers behind the one on show play by themselves, on the same clock.
+let front = 1;
+const behind = new Set();
+let spent = { ms: 0, steps: 0, most: 0, since: 0 };
+let stepping = 0;
+function stepAll() {
+  for (const id of behind) {
+    const from = performance.now();
+    objects(() => chroma.step(id), { layer: id, behind: true });
+    const took = performance.now() - from;
+    spent.ms += took;
+    spent.steps++;
+    spent.most = Math.max(spent.most, took);
+  }
+  const now = performance.now();
+  if (now - spent.since > 1000) {
+    postMessage({ type: 'load', share: spent.ms / (now - spent.since), most: spent.most, steps: spent.steps });
+    spent = { ms: 0, steps: 0, most: 0, since: now };
+  }
+}
+function step() {
+  clearInterval(stepping);
+  stepping = behind.size ? setInterval(stepAll, 20) : 0;
 }
 
 const crash = (error) => postMessage({ type: 'crash', error });
@@ -33,8 +59,12 @@ const commands = {
   frame: (m) => objects(() => chroma.frame(new Uint8Array(m.pixels), m.w, m.h, m.from, m.to, m.speed, m.paused), { camera: true }),
   photo: (m) => chroma.photo(new Uint8Array(m.pixels), m.w, m.h, m.drawing),
   scan: (m) => objects(() => chroma.scan(m.from, m.to, m.speed, m.paused)),
-  peek: (m) => postMessage({ type: 'peek', at: m.at, isNew: m.isNew, ...JSON.parse(chroma.peek(m.at)) }),
+  peek: (m) => postMessage({ type: 'peek', layer: front, at: m.at, isNew: m.isNew, ...JSON.parse(chroma.peek(m.at)) }),
   api: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.api(m.method, m.url, m.body || '')) }),
+  add: (m) => { chroma.add(m.id); behind.add(m.id); step(); },
+  front: (m) => { chroma.front(m.id, m.beats); behind.add(front); behind.delete(m.id); front = m.id; step(); },
+  play: (m) => chroma.play(m.on, m.beat, m.beats),
+  drop: (m) => { chroma.drop(m.id); behind.delete(m.id); step(); },
   cameraNote: (m) => chroma.cameraNote(m.text),
 };
 
