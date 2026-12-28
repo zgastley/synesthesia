@@ -72,6 +72,7 @@ const commands = {
   add: (m) => { chroma.add(m.id); behind.add(0).add(m.id); step(); },
   song: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.song(m.method, m.url, m.body || '')) }),
   front: (m) => { chroma.front(m.id, m.beats); behind.add(front); behind.delete(m.id); front = m.id; step(); },
+  again: () => chroma.again(),
   play: (m) => chroma.play(m.on, m.beat, m.beats),
   drop: (m) => { chroma.drop(m.id); behind.delete(m.id); if (behind.size === 1) behind.clear(); step(); },
   cameraNote: (m) => chroma.cameraNote(m.text),

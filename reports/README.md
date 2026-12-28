@@ -94,6 +94,7 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `suggest.mjs` types code with real key presses and takes the suggestions, with Enter, Tab, arrows and taps
 - `layers.mjs` plays several pictures at once, checks that they keep time, and measures up to eight
 - `master.mjs` wires layers to each other and to the whole song, renames one, and goes back to a single layer
+- `camera-start.mjs` measures real sound while a camera is slow, blocked or never comes, and after the sound restarts (PART=2 for several layers)
 - `layers-camera.mjs` plays a camera layer over a drawn one: it needs `cam.mjpeg` in WORK
 - `two-windows.mjs` saves scenes from two windows and checks that none is lost
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

@@ -11,6 +11,7 @@
 //	chroma.start(settings, v1Colors)  begin; settings is a saved settings file or ""
 //	chroma.frame(rgba, w, h, from, to, speed, paused)  play a camera picture, or what a line crossed; returns what's in view
 //	chroma.behind(id, rgba, w, h)     play a camera picture for a layer that isn't in front
+//	chroma.again()                    every layer lets go of its notes and plays what it has afresh
 //	chroma.photo(rgba, w, h, drawing) look at a photo or drawing, to play with scan
 //	chroma.scan(from, to, speed, paused)  play the part of the photo a playhead just crossed
 //	                                  (0..1 across it, at speed photos per second;
@@ -480,6 +481,12 @@ func main() {
 				a.head = all.at(a, time.Now())
 				a.framed = time.Now() // its notes last until its next picture
 				a = next
+			}
+			return nil
+		}),
+		"again": js.FuncOf(func(js.Value, []js.Value) any {
+			for _, l := range all.everyone() {
+				l.eng.Reset()
 			}
 			return nil
 		}),
