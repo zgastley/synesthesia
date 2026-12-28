@@ -198,7 +198,7 @@ label.idle { opacity: .6; }
 
 .browser .wires-bar { margin: 8px 0; }
 .browser #wires-list li { padding: 6px 0; gap: 4px; }
-.browser .wires-start { margin: 10px 0 0; }
+.browser .wires-start { margin: 8px 0; }
 .browser #wires-add { margin-top: 8px; }
 
 /* Wide screens: the picture stays in view while the controls scroll. */
@@ -389,7 +389,7 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
   .paint { position: relative; width: 30px; height: 30px; margin: 5px 2px; }
   .paint::after { content: ''; position: absolute; inset: -7px -5px; }
   #add-shapes .btn { display: grid; place-items: center; }
-  #seen button, .browser .more > summary, #wires-snippets button { min-height: 38px; }
+  #seen button, .browser .more > summary, #wires-snippets button, #wires-examples button { min-height: 38px; }
   .browser .strip input[type=range] { width: 32px; }
   .strip i { pointer-events: none; }
   .browser small, .strip, .strip output { font-size: 12px; }

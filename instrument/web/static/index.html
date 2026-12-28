@@ -127,7 +127,12 @@
         <button type="button" class="btn" data-view="code">&lt;/&gt; Code</button>
       </div>
       <button id="wires-random" type="button" class="btn" title="Make up some wires. Undo brings yours back">Random</button>
+      <button id="wires-clear" type="button" class="btn" title="Take out every wire. Undo brings them back" hidden>Clear</button>
       <button id="wires-undo" type="button" class="btn" hidden>Undo</button>
+    </div>
+    <div class="wires-start">
+      <div id="wires-examples" role="group" aria-label="Ready-made wires"></div>
+      <p id="wires-about-ready" class="muted"></p>
     </div>
     <p id="wires-absent" hidden><span></span><button id="wires-use-seen" type="button" class="btn">Use colors in this picture</button></p>
     <div id="wires-builder">
@@ -137,7 +142,7 @@
         <div id="wires-guide"></div>
       </details>
       <div id="wires-patch"></div>
-      <p id="wires-empty" class="muted">No wires yet. Add one, or try an example below.</p>
+      <p id="wires-empty" class="muted">No wires yet. Add one, or press a ready-made one above.</p>
       <ul id="wires-list"></ul>
       <ul id="wires-broken" class="wires-errors"></ul>
       <button id="wires-add" type="button" class="btn">Add a wire</button>
@@ -161,17 +166,12 @@ wave(8) -&gt; tempo 80..120
 # anything after # is a note to yourself</pre>
         <small><b>Inputs:</b> across, height, size, speed, roundness, distance(a, b). Use <b>any</b> for the biggest object of any color.</small>
         <small><b>With a line crossing the picture:</b> playhead.across, playhead.speed, and a color's thickness: how tall it is where the line is.</small>
-        <small><b>By itself:</b> wave(8) rises and falls once every 8 beats.</small>
+        <small><b>By itself:</b> wave(8) rises and falls once every 8 beats. every(3) is a moment, on the beat, every 3 beats.</small>
         <small><b>Together:</b> wave(3) + red.height mixes inputs, up to 4, each with an equal say.</small>
-        <small><b>Moments:</b> appears, leaves, touch(a, b). They jump to the end of the range and fade back.</small>
+        <small><b>Moments:</b> appears, leaves, touch(a, b), every(3). They jump to the end of the range and fade back.</small>
         <small><b>Outputs:</b> a color's pitch, loudness, brightness or bend (<b>all</b> for every color), or echo, tempo, chord.next. Loudness, brightness, bend, echo and tempo glide to a new level; pitch and the rest of the beat’s snap to it. The beat has beat.busy, beat.loudness, beat.swing, beat.glitch and beat.fill. Glitches are only in the browser version. A level changes the chord, or plays a fill, each time it passes halfway.</small>
         <small><b>Range:</b> 0.3..1 is where the output starts and ends. 1..0 runs it backwards. Bend goes from -1 to 1. Tempo can also be in BPM: 80..120.</small>
       </details>
-    </div>
-    <div class="wires-start">
-      <h3>Examples</h3>
-      <small>Click one to try it. It replaces the wires above, and Undo brings them back.</small>
-      <div id="wires-examples"></div>
     </div>
   </details>
 

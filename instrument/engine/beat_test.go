@@ -238,3 +238,54 @@ func TestWireBreaksTheBeat(t *testing.T) {
 		t.Errorf("glitches at %v, want the first on 9, just after red appears at 8.4", at)
 	}
 }
+
+// every(3) breaks the beat right on every third beat, at any speed.
+func TestEveryFewBeatsBreaksTheBeat(t *testing.T) {
+	for _, bpm := range []float64{60, 120, 200} {
+		r := beatRig(t, func(s *settings.Settings) {
+			s.Wires = "every(3) -> beat.glitch 0..0.7"
+			s.Tempo.BPM = bpm
+		})
+		r.run(seconds(20), nothing)
+		at, _, _ := glitches(r)
+		on := 0
+		for _, n := range at { // in sixteenths at 120 BPM
+			if math.Abs(math.Remainder(n*bpm/120, 12)) < 0.1 {
+				on++
+			}
+		}
+		if want := int(bpm/60*20/3) - 1; on < want {
+			t.Errorf("at %v BPM %d of %v were on a third beat, want %d", bpm, on, at, want)
+		}
+		if len(at) > on {
+			t.Errorf("at %v BPM: %d glitches for %d on the beat", bpm, len(at), on)
+		}
+	}
+}
+
+// A beat started while a hit is dying away doesn't take the rest of it for a
+// new one.
+func TestStartingTheBeatAfterAHit(t *testing.T) {
+	r := beatRig(t, func(s *settings.Settings) {
+		s.Wires = "every(4) -> beat.glitch 0..1"
+		s.Beat.Style = settings.BeatOff
+	})
+	r.run(seconds(2.15), nothing) // a hit at 2 s
+	if err := r.store.Update(func(s *settings.Settings) { s.Beat.Style = "boombap" }); err != nil {
+		t.Fatal(err)
+	}
+	r.run(seconds(3), nothing)
+	at, _, _ := glitches(r)
+	if len(at) == 0 || math.Abs(at[0]-32) > 0.1 {
+		t.Errorf("glitches at %v, want the first on 32", at)
+	}
+}
+
+// A glitch wire held up high keeps breaking the beat; only a hit does it once.
+func TestHeldGlitchKeepsGoing(t *testing.T) {
+	r := beatRig(t, func(s *settings.Settings) { s.Wires = "red.across -> beat.glitch 1..1" })
+	r.run(seconds(8), func(int) []scene.Blob { return []scene.Blob{blob("Red", 300, 300, 100)} })
+	if at, _, _ := glitches(r); len(at) < 8 {
+		t.Errorf("only %d glitches in four bars: %v", len(at), at)
+	}
+}

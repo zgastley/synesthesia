@@ -55,6 +55,7 @@ function sides() {
   const from = [
     ...(line || wired.has('playhead') ? [{ id: 'line', name: 'The line', socks: [input({ in: 'across', a: 'playhead' }, 'Position'), input({ in: 'speed', a: 'playhead' }, 'Scratching')] }] : []),
     { id: 'wave', name: 'Waves', first: 3, socks: host.waves.map((beats) => input({ in: 'wave', beats }, host.waveText(beats))) },
+    { id: 'every', name: 'On the beat', first: 3, socks: host.every.map((beats) => input({ in: 'every', beats }, host.waveText(beats))) },
     { id: 'any', name: 'Anything', socks: reading('any') },
     ...shown.map((c) => ({ id: c.name, name: host.pretty(c.name), rgb: c.rgb, socks: reading(c.name) })),
     ...(b && !photo ? [{ id: 'pair', name: 'Two colors', socks: ['distance', 'touch'].map((i) => input({ in: i, a, b }, `${host.label(i)}: ${host.pretty(a)}, ${host.pretty(b)}`)) }] : []),
@@ -63,10 +64,10 @@ function sides() {
   for (const i of list.flatMap(inputs)) {
     if (from.some((n) => n.socks.some((s) => s.key === host.source(i)))) continue;
     const pair = host.isPair(i.in);
-    const id = i.in === 'wave' ? 'wave' : pair ? 'pair' : i.a === 'playhead' ? 'line' : i.a;
+    const id = host.isTimed(i.in) ? i.in : pair ? 'pair' : i.a === 'playhead' ? 'line' : i.a;
     let n = from.find((x) => x.id === id);
     if (!n) from.push(n = { id, name: pair ? 'Two colors' : host.pretty(id), socks: [] });
-    n.socks.push(input(i, i.in === 'wave' ? host.waveText(i.beats) : pair ? `${host.label(i.in)}: ${host.pretty(i.a)}, ${host.pretty(i.b)}` : label(i.in)));
+    n.socks.push(input(i, host.isTimed(i.in) ? host.waveText(i.beats) : pair ? `${host.label(i.in)}: ${host.pretty(i.a)}, ${host.pretty(i.b)}` : label(i.in)));
   }
   const sound = (target) => ['brightness', 'loudness', 'pitch', 'bend'].map((out) => output({ out, target }, host.label(out)));
   const to = [

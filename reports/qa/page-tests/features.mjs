@@ -82,8 +82,8 @@ try{
  await clickEl('#play');await clickEl('#line');await sleep(900);ok('no line: all of it sounds',await ev(`document.querySelectorAll('#seen .sounding').length`)>=2,await T('#seen'));ok('freeze off without a line',await ev(`document.getElementById('freeze').disabled`));await shot('noline');await clickEl('#line');await sleep(300);ok('line back on',await ev(D+'.deck.on'));
  // wires
  await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=builder]').click();document.querySelector('[data-section=wires-guide]').open=true;document.getElementById('wires').scrollIntoView()`);await sleep(300);await shot('guide');
- const cards=await ev(`[...document.querySelectorAll('#wires-examples b')].map(b=>b.textContent).join()`);console.log(cards);
- for(const c of cards.split(',')){await ev(`[...document.querySelectorAll('#wires-examples button')].find(b=>b.firstChild.textContent==='${c}').click()`);await sleep(350);const e=await ev(`document.getElementById('wires-errors').textContent+document.getElementById('wires-broken').textContent`);ok('example '+c,!e&&await ev(`document.querySelectorAll('#wires-list li').length`)>0,e)}
+ const cards=await ev(`[...document.querySelectorAll('#wires-examples button')].map(b=>b.textContent).join()`);console.log(cards);
+ for(const c of cards.split(',')){await ev(`[...document.querySelectorAll('#wires-examples button')].find(b=>b.textContent==='${c}').click()`);await sleep(350);const e=await ev(`document.getElementById('wires-errors').textContent+document.getElementById('wires-broken').textContent`);ok('example '+c,!e&&await ev(`document.querySelectorAll('#wires-list li').length`)>0,e)}
  const wires=()=>ev('platform.state().settings.wires');
  const setw=async v=>{await ev(`(async()=>{window.panel.use(await platform.api('PATCH','/api/settings',{wires:${JSON.stringify(v)}}))})()`);await sleep(400)};
  const sel=(l,v)=>ev(`(()=>{const e=document.querySelector('#wires-list select[aria-label="${l}"]');if(![...e.options].some(o=>o.value==='${v}'))return 'no '+[...e.options].map(o=>o.value);e.value='${v}';e.dispatchEvent(new Event('change'))})()`);

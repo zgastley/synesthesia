@@ -208,6 +208,9 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 		aspect = float64(f.Width) / float64(f.Height)
 	}
 	e.rig.Playhead, e.rig.Beat = e.Playhead, e.Clock.Beat(now)
+	// Longer than a picture, so it's never late, and under a sixteenth, so the
+	// beat's next step is the one meant.
+	e.rig.Ahead = min(0.2, 0.08*e.Clock.BPM()/60)
 	wired := e.rig.Step(now, s.Wires, s.ColorNames(), objects, aspect, f.Width)
 	s = withWires(s, wired)
 	e.performer.Wires, e.performer.Still = wired, e.Steady

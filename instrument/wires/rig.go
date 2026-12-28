@@ -73,7 +73,8 @@ type Controls struct {
 // Rig runs a set of wires. Not safe for concurrent use.
 type Rig struct {
 	Playhead *Playhead // crossing a photo; nil without one
-	Beat     float64   // the clock now, for Wave
+	Beat     float64   // the clock now, for Wave and Every
+	Ahead    float64   // how many beats early Every goes off, so what it sets off lands on the beat
 
 	code   string
 	colors []string
@@ -87,6 +88,7 @@ type Rig struct {
 	touching map[[2]string]bool
 	hits     map[Input]time.Time // when each moment last happened
 	outs     map[outKey]float64  // outputs on their way somewhere
+	beat     float64             // where Every had got to
 	now      time.Time
 	width    float64 // of the picture
 }
@@ -130,6 +132,8 @@ func (r *Rig) Step(now time.Time, code string, colors []string, objects []track.
 	c := Controls{Colors: map[string]Levels{}}
 	dt := now.Sub(r.last)
 	r.last = now
+	beat := r.beat
+	r.beat = r.Beat + r.Ahead
 	main := r.pick(objects)
 	sounding := maps.Clone(r.seen)
 	appeared, left := r.presence(now, objects)
@@ -139,7 +143,7 @@ func (r *Rig) Step(now time.Time, code string, colors []string, objects []track.
 	keep := math.Exp(-float64(max(dt, 0)) / float64(smoothing))
 	ease := math.Exp(-float64(max(dt, 0)) / float64(glide))
 
-	happened := r.moments(now, appeared, left, objects, width)
+	happened := r.moments(now, appeared, left, objects, width, beat)
 	r.now, r.width = now, float64(width)
 	for i := range r.wires {
 		w := &r.wires[i]
@@ -312,8 +316,9 @@ func (r *Rig) pick(objects []track.Object) map[string]track.Object {
 	return best
 }
 
-// moments finds which of the wires' moments have just happened.
-func (r *Rig) moments(now time.Time, appeared, left []string, objects []track.Object, width int) map[Input]bool {
+// moments finds which of the wires' moments have just happened. beat is where
+// the clock was last time.
+func (r *Rig) moments(now time.Time, appeared, left []string, objects []track.Object, width int, beat float64) map[Input]bool {
 	happened := map[Input]bool{}
 	for _, w := range r.wires {
 		for _, in := range w.Inputs() {
@@ -327,6 +332,9 @@ func (r *Rig) moments(now time.Time, appeared, left []string, objects []track.Ob
 				happened[in] = has(left, in.A)
 			case Touch:
 				happened[in] = r.touch([2]string{in.A, in.B}, objects, width)
+			case Every: // a jump, as when the music starts over, isn't beats going by
+				gone := r.beat - beat
+				happened[in] = gone > 0 && gone < 2 && math.Floor(r.beat/in.Beats) > math.Floor(beat/in.Beats)
 			}
 			if happened[in] {
 				r.hits[in] = now

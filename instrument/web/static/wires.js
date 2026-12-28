@@ -17,8 +17,10 @@ const INPUTS = [
   ['distance', 'move apart (two colors)'], ['appears', 'bring into view'], ['leaves', 'take out of view'], ['touch', 'touch together (two colors)'],
 ];
 // Inputs that aren't an object: "in" or "in/source".
-const OTHER_INPUTS = [['across/playhead', 'the line moves right'], ['speed/playhead', 'I scratch faster'], ['thickness', 'the line crosses more of'], ['wave', 'time passes, in waves']];
+const OTHER_INPUTS = [['across/playhead', 'the line moves right'], ['speed/playhead', 'I scratch faster'], ['thickness', 'the line crosses more of'], ['wave', 'time passes, in waves'], ['every', 'so many beats go by']];
 const WAVES = [1, 2, 4, 8, 16, 32];
+const EVERY = [1, 2, 3, 4, 6, 8, 16, 32];
+const isTimed = (i) => i === 'wave' || i === 'every'; // reads the clock, not the picture
 const waveText = (beats) => {
   const bars = beats / (settings?.compose.beats_per_bar || 4);
   return Number.isInteger(bars) && bars ? `every ${bars === 1 ? 'bar' : `${bars} bars`}` : `every ${beats === 1 ? 'beat' : `${beats} beats`}`;
@@ -26,7 +28,7 @@ const waveText = (beats) => {
 const DO = {
   height: (a) => ['Raise ', a], across: (a) => ['Move ', a, ' right'], size: (a) => ['Bring ', a, ' closer'],
   speed: (a) => ['Move ', a, ' faster'], distance: (a, b) => ['Move ', a, ' and ', b, ' apart'],
-  wave: (w) => [`In waves, ${waveText(w.beats)}`],
+  wave: (w) => [`In waves, ${waveText(w.beats)}`], every: (w) => [waveText(w.beats).replace('e', 'E')],
   roundness: (a) => ['Make ', a, ' rounder'], thickness: (a) => ['The line crosses more of ', a],
   touch: (a, b) => ['Touch ', a, ' to ', b], appears: (a) => ['Show ', a], leaves: (a) => ['Take ', a, ' away'],
 };
@@ -50,7 +52,7 @@ const READS = [
   ['speed/playhead', 'Scratching', 'how fast you drag the line', 'still', 'a fast pull'],
   ['wave', 'Waves', 'nothing: it rises and falls by itself, in time', 'at the start', 'halfway through'],
 ];
-const HITS = [['appears', 'Appears', 'a color comes into view, or the line reaches it'], ['leaves', 'Leaves', 'a color goes, or the line leaves it'], ['touch', 'Touch', 'two colors meet']];
+const HITS = [['appears', 'Appears', 'a color comes into view, or the line reaches it'], ['leaves', 'Leaves', 'a color goes, or the line leaves it'], ['touch', 'Touch', 'two colors meet'], ['every', 'Every few beats', 'that many beats have gone by']];
 // What each output does: what it is, and what 0% and 100% sound like.
 const CHANGES = [
   ['pitch', 'Pitch', 'which note it plays', 'low', 'high'],
@@ -95,7 +97,7 @@ const amountOf = (w) => AMOUNTS.find(([a]) => {
   const [from, to] = range(w.out, goesUp(w), a, isHit(w));
   return Math.abs(from - w.from) < 0.006 && Math.abs(to - w.to) < 0.006;
 })?.[0];
-const isMoment = (i) => ['appears', 'leaves', 'touch'].includes(i);
+const isMoment = (i) => ['appears', 'leaves', 'touch', 'every'].includes(i);
 const isHit = (w) => isMoment(w.in) && !w.plus?.length; // on its own: jumps, then fades
 const usual = (w) => [isHit(w) ? REST[w.out] || 0 : 0, 1]; // the range a wire has without saying
 const isPair = (i) => ['distance', 'touch'].includes(i);
@@ -103,81 +105,32 @@ const steps = (o) => o === 'chord.next' || o === 'beat.fill'; // happens each ti
 const onBeat = (o) => o.startsWith('beat.');
 const needsTarget = (o) => !['echo', 'tempo', 'chord.next'].includes(o) && !onBeat(o);
 
-// Ready-made wires. a, b and c are colors in the picture, so they do something
-// you can hear. A photo gets its own: nothing in it can be moved.
-const PRESETS = {
-  photo: [
-    ['Outline', 'Each shape swells and fades as the line crosses it, and round ones sound softer than spiky ones.', () => `# The outline is the tune's shape: loud where it's tall
-any.thickness -> all.loudness 0.15..1
-# Spiky is bright, round is mellow
-any.roundness -> all.brightness 0.95..0.35`, true],
-    ['Record', 'Drag the picture like a record: faster is brighter, and there’s more echo to the right.', () => `# Drag the photo: faster is brighter, further right has more echo
-playhead.speed -> all.brightness 0.5..1
-playhead.across -> echo 0..0.7`, true],
-    ['Skyline', 'Higher things are brighter and bigger ones louder. One color changes the chord.', (a) => `# Whatever the line is on: the higher, the brighter
-any.height -> all.brightness 0.1..1
-any.size -> all.loudness 0.5..1
-${a}.appears -> chord.next`],
-    ['Strike', 'Meeting one color makes the others flash brighter, and meeting another throws an echo.', (a, b) => `# Hits: each jumps up as the line meets that color, then fades
-${a}.appears -> all.brightness
-${b}.appears -> echo 0..0.8
-${b}.appears -> chord.next`, true],
-    ['Build-up', 'Starts dark and quiet on the left and is wide open by the right. Then it drops.', () => `# Across the picture everything opens up, then drops
-playhead.across -> all.brightness 0.15..1
-playhead.across -> all.loudness 0.45..1
-playhead.across -> echo 0.5..0`, true],
-    ['Pump', 'Everything breathes with the beat, like dance music.', () => `# Loudness dips on every beat
-wave(1) -> all.loudness 0.35..1
-wave(16) -> all.brightness 0.35..0.85`],
-    ['Tide', 'Slow waves swell two colors in and out, never quite together.', (a, b) => `# Two slow waves that never quite line up
-wave(16) -> ${a}.loudness 0.3..1
-wave(12) -> ${b}.brightness 0.2..0.9
-wave(32) -> echo 0..0.6`],
-    ['Drummer', 'The beat fills in as the line moves right, and one color sets off a drum fill.', (a) => `# Needs a beat: choose one under Music
-playhead.across -> beat.busy
-${a}.appears -> beat.fill`, true],
-  ],
-  camera: [
-    ['Duet', 'Hold up two colors. Raising one brightens the other, and moving them apart adds echo.', (a, b) => `# Two colors shape each other's sound
-${a}.height -> ${b}.brightness
-${b}.height -> ${a}.brightness
-# Further apart, more echo:
-distance(${a}, ${b}) -> echo`],
-    ['Conductor', 'Wave things about to speed the music up, and lift them to make it louder.', (a) => `# Move more and everything plays faster
-any.speed -> tempo 70..150
-any.height -> all.loudness 0.2..1
-${a}.appears -> chord.next`],
-    ['Theremin', 'One object: up and down picks the note, left and right sets how loud.', (a) => `# Up and down is pitch, left to right is loudness
-${a}.height -> ${a}.pitch
-${a}.across -> ${a}.loudness 0.05..1
-${a}.speed -> ${a}.brightness 0.4..0.9`],
-    ['Shapeshifter', 'Turn, fold or squash an object. Round is soft and closed, spiky is bright with echo.', () => `# What matters is the outline, not where it is
-any.roundness -> all.brightness 1..0.2
-any.roundness -> echo 0.6..0`],
-    ['Strike', 'Hide a color, then show it: each time is a hit that fades.', (a, b) => `# Showing a color is a hit: it jumps up, then fades
-${a}.appears -> all.brightness
-${b}.appears -> echo 0..0.8
-touch(${a}, ${b}) -> all.bend 0..-1`],
-    ['Tension', 'Bring two colors together: the pitch strains upward, then the chord changes when they touch.', (a, b) => `# They pull the pitch up as they get close, and release when they meet
-distance(${a}, ${b}) -> all.bend 0.5..0
-distance(${a}, ${b}) -> all.brightness 0.9..0.1
-touch(${a}, ${b}) -> chord.next`],
-    ['Tower', 'Lift an object to raise its note, and bring it closer to play louder.', (a, b) => `# Lift an object to raise its note, bring it closer to play louder
-${a}.height -> ${a}.pitch
-${a}.size -> ${a}.loudness 0.2..1
-${b}.height -> ${b}.pitch
-${b}.size -> ${b}.loudness 0.2..1`],
-    ['Lift for the next chord', 'Raise an object past the middle to change the chord, like a pedal for your hand.', (a) => `# Each time it passes the middle on the way up, the chord changes
-${a}.height -> chord.next
-${a}.height -> all.brightness 0.3..0.9`],
-    ['Drummer', 'Raise a color and the beat fills in. Show another for a drum fill.', (a, b) => `# Needs a beat: choose one under Music
-${a}.height -> beat.busy
-${b}.appears -> beat.fill`],
-  ],
-};
+// Ready-made wires, small enough to stack: each adds its lines to yours, marked
+// with its name, and takes only those away again. a and b are colors in the
+// picture, so they do something you can hear. on says where one makes sense,
+// and beat that it needs the drums.
+const READY = [
+  { name: 'Pump', about: 'Everything dips on each beat, like dance music.', wires: () => ['wave(1) -> all.loudness 0.35..1'] },
+  { name: 'Glitch', beat: true, on: () => !!window.platform, about: 'The beat breaks for a moment every 3 beats. Click its wire to change how often.', wires: () => ['every(3) -> beat.glitch 0..0.7'] },
+  { name: 'Drummer', beat: true, on: ({ photo, line }) => line || !photo, about: ({ line }) => (line ? 'The beat fills in as the line moves right, and one color sets off a drum fill.' : 'Raise a color and the beat fills in. Show another for a drum fill.'),
+    wires: (a, b, { line }) => [`${line ? 'playhead.across' : `${a}.height`} -> beat.busy`, `${b}.appears -> beat.fill`] },
+  { name: 'Tide', about: 'Two colors swell in and out, never quite together.', wires: (a, b) => [`wave(16) -> ${a}.loudness 0.3..1`, `wave(12) -> ${b}.brightness 0.2..0.9`] },
+  { name: 'Skyline', about: 'Higher things sound brighter.', wires: () => ['any.height -> all.brightness 0.1..1'] },
+  { name: 'Spiky', about: 'Spiky shapes sound bright and round ones soft.', wires: () => ['any.roundness -> all.brightness 0.95..0.35'] },
+  { name: 'Outline', on: ({ line }) => line, about: 'Each shape swells and fades as the line crosses it.', wires: () => ['any.thickness -> all.loudness 0.15..1'] },
+  { name: 'Build-up', on: ({ line }) => line, about: 'Opens up as the line moves right, then drops.', wires: () => ['playhead.across -> all.brightness 0.15..1', 'playhead.across -> echo 0.5..0'] },
+  { name: 'Turntable', on: ({ line }) => line, about: 'Drag the line like a record: faster is brighter, with more echo.', wires: () => ['playhead.speed -> all.brightness 0.5..1', 'playhead.speed -> echo 0..0.6'] },
+  { name: 'Flash', on: ({ photo, line }) => line || !photo, about: ({ line }) => (line ? 'Reaching one color makes the others flash, and another throws an echo.' : 'Show a color and the others flash. Show another to throw an echo.'),
+    wires: (a, b) => [`${a}.appears -> all.brightness`, `${b}.appears -> echo 0..0.8`] },
+  { name: 'New chord', on: ({ photo, line }) => line || !photo, about: ({ line }) => `The chord changes each time ${line ? 'the line reaches one color' : 'you show one color'}.`, wires: (a) => [`${a}.appears -> chord.next`] },
+  { name: 'Duet', on: ({ photo }) => !photo, about: 'Raise one color to brighten the other. Move them apart for echo.', wires: (a, b) => [`${a}.height -> ${b}.brightness`, `${b}.height -> ${a}.brightness`, `distance(${a}, ${b}) -> echo`] },
+  { name: 'Conductor', on: ({ photo }) => !photo, about: 'Move more and it all speeds up. Lift things to make it louder.', wires: () => ['any.speed -> tempo 70..150', 'any.height -> all.loudness 0.2..1'] },
+  { name: 'Theremin', on: ({ photo }) => !photo, about: 'One color: up and down picks the note, left and right how loud.', wires: (a) => [`${a}.height -> ${a}.pitch`, `${a}.across -> ${a}.loudness 0.05..1`] },
+  { name: 'Tension', on: ({ photo }) => !photo, about: 'Bring two colors together: the pitch strains, then the chord changes when they touch.', wires: (a, b) => [`distance(${a}, ${b}) -> all.bend 0.5..0`, `touch(${a}, ${b}) -> chord.next`] },
+];
 const SNIPPETS = {
-  photo: (a) => ['playhead.speed -> all.brightness', 'playhead.across -> echo', 'any.height -> all.pitch', `wave(3) + ${a}.height -> ${a}.pitch`, `${a}.appears -> all.brightness`, 'any.thickness -> all.loudness', `${a}.appears -> chord.next`, 'wave(8) -> tempo 80..120'],
-  camera: (a, b) => [`${a}.height -> ${b}.brightness`, 'any.speed -> echo', `distance(${a}, ${b}) -> all.bend 0..0.5`, `wave(3) + ${a}.height -> ${a}.pitch`, `${b}.appears -> all.brightness`, 'any.roundness -> all.brightness', `${b}.appears -> chord.next`, 'wave(8) -> tempo 80..120'],
+  photo: (a) => ['playhead.speed -> all.brightness', 'playhead.across -> echo', 'any.height -> all.pitch', `wave(3) + ${a}.height -> ${a}.pitch`, `${a}.appears -> all.brightness`, 'any.thickness -> all.loudness', `${a}.appears -> chord.next`, 'wave(8) -> tempo 80..120', 'every(3) -> beat.glitch 0..0.7'],
+  camera: (a, b) => [`${a}.height -> ${b}.brightness`, 'any.speed -> echo', `distance(${a}, ${b}) -> all.bend 0..0.5`, `wave(3) + ${a}.height -> ${a}.pitch`, `${b}.appears -> all.brightness`, 'any.roundness -> all.brightness', `${b}.appears -> chord.next`, 'wave(8) -> tempo 80..120', 'every(3) -> beat.glitch 0..0.7'],
 };
 const onPhoto = () => !!window.platform?.photo?.();
 const kind = () => (onPhoto() ? 'photo' : 'camera');
@@ -200,7 +153,7 @@ const num = (n) => String(Number(n.toFixed(2)));
 
 // ---- text ----
 
-const source = (i) => (i.in === 'wave' ? `wave(${num(i.beats || 8)})` : isPair(i.in) ? `${i.in}(${token(i.a)}, ${token(i.b)})` : `${token(i.a)}.${i.in}`);
+const source = (i) => (isTimed(i.in) ? `${i.in}(${num(i.beats || 8)})` : isPair(i.in) ? `${i.in}(${token(i.a)}, ${token(i.b)})` : `${token(i.a)}.${i.in}`);
 const mixed = (w) => (w.plus || []).map(source).join(' + ');
 function write(w) {
   const input = source(w) + (w.plus?.length ? ` + ${mixed(w)}` : '');
@@ -269,7 +222,6 @@ const otherColor = (not) => (settings.colors.find((c) => c.enabled && c.name !==
 // Colors in the picture right now, so a new wire is one you can hear.
 const inView = () => (window.platform?.inView?.() || []).filter((name) => settings.colors.some((c) => c.name === name && c.enabled));
 
-let auto = null; // the ready-made setup last chosen, as it was written
 let editing = 0; // the line whose menus are open
 
 function named(color) {
@@ -284,7 +236,7 @@ function sentence(w) {
   const what = document.createElement('span');
   [w, ...(w.plus || [])].forEach((i, n) => {
     if (n) what.append(' + ');
-    if (i.in === 'wave') what.append(...DO.wave(i));
+    if (isTimed(i.in)) what.append(...DO[i.in](i));
     else if (i.a === 'playhead') what.append(i.in === 'speed' ? 'Scratch faster' : 'The line moves right');
     else what.append(...((onPhoto() && ON_PHOTO[i.in]) || DO[i.in])(named(i.a), i.b && named(i.b)));
   });
@@ -310,6 +262,7 @@ const noBeat = (w) => onBeat(w.out) && settings.beat.style === 'off';
 // What a wire is waiting for, when what it watches isn't there or hasn't happened.
 function waitingFor(w) {
   if (isHit(w)) {
+    if (w.in === 'every') return 'Waiting for its beat';
     if (w.in === 'touch') return `Waiting for ${pretty(w.a)} and ${pretty(w.b)} to touch`;
     const who = w.a === 'any' ? 'anything' : pretty(w.a);
     if (w.in === 'leaves') return hasLine() ? `Waiting for the line to leave ${who}` : `Waiting for ${who} to go`;
@@ -377,6 +330,7 @@ function row(w) {
 const readsText = (key) => {
   const [, , what, low, high] = READS.find(([i]) => i === key) || [];
   if (what) return key === 'wave' ? 'Rises and falls by itself, in time with the music.' : `Watches ${what}. 0% is ${low}, 100% is ${high}.`;
+  if (key === 'every') return 'A hit, in time with the music: it jumps to 100% on the beat, then fades.';
   return `A hit: it jumps to 100% when ${HITS.find(([i]) => i === key)?.[2]}, then fades.`;
 };
 const changesText = (w) => {
@@ -389,7 +343,7 @@ const changesText = (w) => {
 function editor(w) {
   const change = (fields) => {
     const n = { ...w, ...fields };
-    if (n.in === 'wave') n.beats = n.beats || 8;
+    if (isTimed(n.in)) n.beats = n.beats || (n.in === 'every' ? 4 : 8);
     else if (n.a === '' || (n.a === 'playhead' && !['across', 'speed'].includes(n.in))) n.a = inView()[0] || otherColor();
     if (isPair(n.in)) {
       if (n.a === 'any') n.a = otherColor(n.b);
@@ -414,7 +368,7 @@ function editor(w) {
     box.append(d);
   };
   const hint = (text) => box.append(Object.assign(document.createElement('small'), { textContent: text }));
-  const other = w.in === 'wave' || w.a === 'playhead';
+  const other = isTimed(w.in) || w.a === 'playhead';
   const first = !other && select('Object', colorOptions(w.a, isPair(w.in) ? [] : [['any', 'anything']]), w.a, (a) => change({ a }));
   const lined = (i) => i.includes('playhead') || i === 'thickness';
   const here = w.a === 'playhead' ? `${w.in}/playhead` : w.in;
@@ -425,8 +379,8 @@ function editor(w) {
     const [i, source] = v.split('/');
     change({ in: i, a: source || (other ? '' : w.a) });
   });
-  if (w.in === 'wave') {
-    const lengths = [...new Set([...WAVES, w.beats])].map((b) => [String(b), waveText(b)]);
+  if (isTimed(w.in)) {
+    const lengths = [...new Set([...(w.in === 'every' ? EVERY : WAVES), w.beats])].map((b) => [String(b), waveText(b)]);
     line('When', doing, select('How often', lengths, String(w.beats), (b) => change({ beats: Number(b) })));
   } else if (other) line('When', doing);
   else if (isPair(w.in)) {
@@ -519,6 +473,7 @@ function randomWires() {
     ...(!photo && colors.length > 1 ? [() => { const a = color(); return `distance(${a}, ${one(colors.filter((c) => c !== a))})`; }] : []),
   ];
   const moments = !photo || line ? [() => `${color()}.appears`, () => `${color()}.leaves`] : [];
+  if (moments.length) moments.push(() => `every(${one([4, 8, 16])})`);
   const any = [...levels, ...moments, ...moments];
   const both = (lo, hi) => one([`${lo}..${hi}`, `${lo}..${hi}`, `${hi}..${lo}`]); // backwards now and then
   const ideas = [
@@ -532,7 +487,7 @@ function randomWires() {
     () => `${one(levels)()} -> tempo ${one(['70..100', '80..120', '90..130'])}`,
     ...(moments.length ? [() => `${one(moments)()} -> chord.next`, () => `${one(moments)()} -> chord.next`] : []),
     ...(settings.beat.style === 'off' ? [] : [
-      () => `${one(levels)()} -> beat.busy ${both(0.2, 1)}`, () => `${one(any)()} -> beat.glitch ${both(0, one([0.3, 0.6]))}`,
+      () => `${one(levels)()} -> beat.busy ${both(0.2, 1)}`, () => `${one(any)()} -> beat.glitch ${both(0, one([0.3, 0.6]))}`, () => `every(${one([2, 3, 4, 6, 8])}) -> beat.glitch 0..0.7`,
       () => `${one(levels)()} -> beat.swing ${both(0, 0.6)}`, ...(moments.length ? [() => `${one(moments)()} -> beat.fill`] : []),
     ]),
   ];
@@ -557,7 +512,7 @@ const BOXES_KEY = 'chromesthesia-wires-boxes'; // where the player put them; the
 let ownBoxes = {};
 try { ownBoxes = { ...JSON.parse(localStorage.getItem(BOXES_KEY)) }; } catch { /* in columns */ }
 const patch = window.makePatch($('wires-patch'), {
-  source, outText, token, sentence, isMoment, isHit, isPair, steps, pretty, waves: WAVES, waveText,
+  source, outText, token, sentence, isMoment, isHit, isPair, steps, pretty, waves: WAVES, every: EVERY, isTimed, waveText,
   square: colorSquare,
   label: (key) => [...READS, ...HITS, ...CHANGES].find(([k]) => k === key)[1].replace(/^Beat: ./, (m) => m.at(-1).toUpperCase()),
   scene: () => ({ colors: settings.colors, seen: inView(), photo: onPhoto(), line: hasLine() }),
@@ -626,8 +581,6 @@ $('wires-copy').onclick = async () => {
 
 // ---- both ----
 
-const presetCode = ({ kind, name }) => PRESETS[kind].find(([n]) => n === name)[2](...examples());
-
 // The guide: every input and output, and what its two ends mean.
 {
   const cell = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
@@ -663,21 +616,75 @@ document.querySelectorAll('#wires [data-view]').forEach((b) => {
   };
 });
 
-// drawExamples writes the ready-made wires and snippets for this picture.
+// ---- ready-made wires ----
+
+const place = () => ({ photo: onPhoto(), line: hasLine() });
+const readyLines = (r) => r.wires(...examples().slice(0, 2), place()).map((l) => `${l}  # ${r.name}`);
+const isOf = (r, line) => { const at = line.indexOf('#'); return at > 0 && line.slice(0, at).trim() && line.slice(at + 1).trim() === r.name; };
+const linesOf = (r) => code.split('\n').filter((l) => isOf(r, l));
+const written = new Map(); // name → its lines as they were added, to tell whether they've been edited
+let about = null; // the one being pointed at, or last pressed
+
+function toggle(r) {
+  about = r;
+  editing = 0;
+  const mine = linesOf(r);
+  if (mine.length) {
+    written.delete(r.name);
+    replaceAll(code.split('\n').filter((l) => !isOf(r, l)).join('\n'));
+    return;
+  }
+  const lines = readyLines(r);
+  written.set(r.name, lines.join('\n'));
+  replaceAll(added(lines.join('\n')));
+}
+
+// shared names what a ready-made's wires change that others change too.
+function shared(r) {
+  const at = new Set(code.split('\n').flatMap((l, i) => (isOf(r, l) ? [i + 1] : [])));
+  const clash = list.filter((w) => at.has(w.line) && !steps(w.out)).find((w) => list.some((o) => !at.has(o.line) && o.out === w.out && (o.target === w.target || o.target === 'all' || w.target === 'all')));
+  return clash && CHANGES.find(([o]) => o === clash.out)[1].replace(/^Beat: /, 'beat ').toLowerCase();
+}
+
+function drawAbout() {
+  const p = $('wires-about-ready');
+  if (!about) { p.textContent = 'Each one adds its wires to yours. Stack a few, and press one again to take it out.'; return; }
+  const on = linesOf(about).length > 0;
+  const same = on && shared(about);
+  p.replaceChildren(typeof about.about === 'function' ? about.about(place()) : about.about, same ? ` Something else changes ${same} too, so you hear the average.` : '');
+  if (about.beat && settings.beat.style === 'off') {
+    p.append(' It needs a beat. ', Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Start one', onclick: async () => {
+      settings = await api('PATCH', '/api/settings', { beat: { style: 'house' } });
+      window.panel?.use(settings);
+      draw();
+    } }));
+  }
+}
+
+// drawReady shows which ready-mades are on. One that's on stays in sight even
+// where it wouldn't be offered, so it can be taken out.
+function drawReady() {
+  const here = place();
+  const box = $('wires-examples');
+  const offered = READY.filter((r) => !r.on || r.on(here) || linesOf(r).length);
+  const names = offered.map((r) => r.name).join();
+  if (box.dataset.names !== names) {
+    box.dataset.names = names;
+    box.replaceChildren(...offered.map((r) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: r.name, onclick: () => toggle(r) });
+      b.onpointerenter = (e) => { if (e.pointerType === 'mouse') { about = r; drawAbout(); } };
+      b.onfocus = () => { if (b.matches(':focus-visible')) { about = r; drawAbout(); } };
+      return b;
+    }));
+  }
+  [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', linesOf(offered[i]).length > 0));
+  $('wires-clear').hidden = !code.trim();
+  drawAbout();
+}
+$('wires-clear').onclick = () => { editing = 0; written.clear(); replaceAll(''); };
+
+// drawExamples writes the snippets for this picture.
 function drawExamples() {
-  const on = kind(); // the picture may change before one is clicked
-  $('wires-examples').replaceChildren(...PRESETS[on].filter(([, , , line]) => !line || hasLine()).map(([name, about]) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.append(Object.assign(document.createElement('b'), { textContent: name }), about);
-    b.onclick = () => {
-      editing = 0;
-      auto = { kind: on, name };
-      auto.code = presetCode(auto);
-      replaceAll(auto.code);
-    };
-    return b;
-  }));
   $('wires-snippets').replaceChildren('Add: ', ...SNIPPETS[kind()](...examples()).map((text) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -774,6 +781,7 @@ function draw() {
   }), ...(wrongs.length && (window.sheet || settings.wires) ? [Object.assign(document.createElement('li'), { className: 'muted', textContent: 'The last version without mistakes is still playing.' })] : [])];
   $('wires-errors').replaceChildren(...mistakes(false));
   $('wires-broken').replaceChildren(...mistakes(true));
+  drawReady();
   sectionNow('wires', wrongs.length ? 'needs a fix' : list.length ? `${list.length} wire${list.length === 1 ? '' : 's'}` : 'none yet');
 }
 
@@ -789,11 +797,18 @@ window.wires = {
   refresh() {
     if (!settings) return;
     drawExamples();
-    // A ready-made setup nobody has edited moves to the colors in this photo.
-    if (auto && auto.code === code && auto.kind === kind() && onPhoto() && absent().length) {
-      auto.code = presetCode(auto);
-      use(auto.code);
-    } else draw();
+    // Ready-mades nobody has edited move to the colors in this photo.
+    let next = code;
+    if (onPhoto() && absent().length) {
+      for (const r of READY) {
+        const was = written.get(r.name);
+        if (!was || !next.includes(was) || linesOf(r).join('\n') !== was) continue;
+        const now = readyLines(r).join('\n');
+        next = next.replace(was, () => now);
+        written.set(r.name, now);
+      }
+    }
+    if (next !== code) use(next); else draw();
   },
   // The settings changed: here, in another window, or by loading a file.
   render() {

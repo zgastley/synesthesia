@@ -87,6 +87,9 @@ sound gets brighter, if that's what you want red to do.
 Drag from a dot on the left to a dot on the right. On a phone, tap one and then the other. **Random** makes some up for you, and
 **Undo** brings yours back.
 
+The buttons above them are ready-made wires, like **Pump** and **Glitch**. Stack as many as you like.
+Each adds to what you have, and pressing it again takes out only its own.
+
 Each wire is also a line of text, under **</> Code**:
 
 ```
@@ -95,6 +98,7 @@ playhead.speed -> all.brightness 0.5..1
 wave(8) -> tempo 80..120
 distance(red, blue) -> echo 1..0
 green.appears -> chord.next
+every(3) -> beat.glitch 0..0.7
 ```
 
 The numbers at the end are the range. `1..0` runs it backwards.
@@ -107,6 +111,7 @@ The numbers at the end are the range. `1..0` runs it backwards.
 | `appears` `leaves` `touch(red, blue)` | Something happening. It jumps, then fades |
 | `playhead.across` `playhead.speed` | The line, and how fast you're scratching |
 | `wave(8)` | Nothing in the picture. It goes up and down every 8 beats |
+| `every(3)` | Nothing in the picture. It jumps on the beat every 3 beats, then fades |
 
 | Wires can change | |
 |---|---|

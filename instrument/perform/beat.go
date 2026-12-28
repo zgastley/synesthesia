@@ -112,8 +112,10 @@ type Beat struct {
 	fills   int       // fills asked for by wires, as last seen
 	fillEnd int       // the step a fill leads up to
 
-	glitch    float64 // how much, as last seen
-	glitchEnd int     // the step the latest glitch is over by
+	glitch    float64   // how much, as last seen
+	glitchEnd int       // the step the latest glitch is over by
+	fading    bool      // glitch is dying away after a jump, which broke the beat once
+	fell      time.Time // when it last got lower, while fading
 }
 
 // Again lines hits up afresh, after everything scheduled was dropped.
@@ -129,7 +131,8 @@ func (b *Beat) Step(now time.Time, s *settings.Settings, clk *clock.Clock, w wir
 	}
 	pos := clk.Beat(now) * stepsPerBeat
 	ahead := beatAhead.Seconds() * clk.BPM() / 60 * stepsPerBeat
-	if !b.on {
+	started := !b.on
+	if started {
 		b.on, b.last, b.fillEnd, b.glitchEnd = true, time.Time{}, math.MinInt32, math.MinInt32
 		b.next = int(math.Ceil(pos - 0.35)) // the first picture comes just after the start
 	} else if d := float64(b.next) - pos; d < -2 || d > ahead+3 { // the clock jumped
@@ -159,11 +162,20 @@ func (b *Beat) Step(now time.Time, s *settings.Settings, clk *clock.Clock, w wir
 		level *= *w.Beat.Loudness
 	}
 	glitch, was := s.Beat.Glitch, b.glitch
+	if w.Beat.Glitch != nil && *w.Beat.Glitch < was {
+		b.fell = now
+	}
+	// Two pictures in a row can read the same, so holding still takes a moment.
+	b.fading = b.fading && w.Beat.Glitch != nil && *w.Beat.Glitch <= was && now.Sub(b.fell) < 150*time.Millisecond
 	if w.Beat.Glitch != nil {
 		glitch = max(0, min(1, *w.Beat.Glitch))
-		if glitch >= 0.5 && was < 0.25 { // a wire's jump is heard at once
+		if started {
+			was, b.fading, b.fell = glitch, true, now // what's left of an earlier hit isn't a new one
+		}
+		if glitch >= 0.5 && (was < 0.25 || glitch-was > 0.25) { // a wire's jump is heard at once
 			n := int(math.Ceil(pos))
 			b.breakUp(n, 1, clk.TimeOfBeat(float64(n)/stepsPerBeat), s, voices)
+			b.fading, b.fell = true, now
 		}
 	}
 	b.glitch = glitch
@@ -205,7 +217,7 @@ func (b *Beat) Step(now time.Time, s *settings.Settings, clk *clock.Clock, w wir
 		}
 		// Eighths can break, where there's something to hear, and more often
 		// toward the end of a bar.
-		if n >= b.glitchEnd && n%2 == 0 && len(hits) > 0 {
+		if !b.fading && n >= b.glitchEnd && n%2 == 0 && len(hits) > 0 {
 			often := 0.15*glitch + 0.7*glitch*glitch
 			if bar-inBar <= stepsPerBeat {
 				often *= 1.4

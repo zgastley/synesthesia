@@ -428,3 +428,49 @@ func TestChoicesSnap(t *testing.T) {
 		t.Error("half a second later the beat should be back to its own setting")
 	}
 }
+
+// every(4) is a hit each time 4 beats have gone by, a little early so that what
+// it sets off lands on the beat, and never because the clock jumped.
+func TestEvery(t *testing.T) {
+	r, now := NewRig(), time.Unix(0, 0)
+	r.Ahead = 0.1
+	code := "every(4) -> chord.next\nevery(4) -> beat.glitch"
+	step := func(beat float64) Controls {
+		now = now.Add(33 * time.Millisecond)
+		r.Beat = beat
+		return r.Step(now, code, colors, nil, 1, 1000)
+	}
+	var at []float64
+	last := 0
+	for i := range 260 { // 13 beats
+		beat := float64(i) * 0.05
+		if c := step(beat); c.ChordStep != last {
+			last = c.ChordStep
+			at = append(at, beat)
+			if c.Beat.Glitch == nil || *c.Beat.Glitch < 0.99 {
+				t.Errorf("no jump at %v", beat)
+			}
+		}
+	}
+	if len(at) != 3 {
+		t.Fatalf("went off at %v, want 3 times", at)
+	}
+	for i, beat := range at {
+		if early := float64(4*(i+1)) - beat; early < 0 || early > 0.11 {
+			t.Errorf("went off at %v, want just before %d", beat, 4*(i+1))
+		}
+	}
+	for _, beat := range []float64{0, 0, 40.5, 40.5, 2} { // start over, stand still, skip
+		if step(beat).ChordStep != last {
+			t.Errorf("jumping to %v set it off", beat)
+		}
+	}
+	for _, bad := range []string{"every(0) -> echo", "every -> echo", "red.every -> echo", "every(4) -> chord.next 0..1", "every(999) -> echo"} {
+		if _, errs := Parse(bad, colors); len(errs) != 1 {
+			t.Errorf("%q should be a mistake", bad)
+		}
+	}
+	if w, errs := Parse("Every( 3 ) + red.height -> beat.glitch 0..0.6 # Glitch", colors); len(errs) > 0 || w[0].In != Every || w[0].Beats != 3 {
+		t.Errorf("got %v %v", w, errs)
+	}
+}

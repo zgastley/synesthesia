@@ -42,6 +42,7 @@ const (
 	Appears = "appears"
 	Leaves  = "leaves"
 	Touch   = "touch" // two colors meet
+	Every   = "every" // so many beats have gone by
 )
 
 // Outputs.
@@ -103,7 +104,7 @@ type Wire struct {
 	Target string  `json:"target,omitempty"` // the color it changes, or All; "" for Echo, Tempo, NextChord and the beat's
 	From   float64 `json:"from"`             // output when the input is 0
 	To     float64 `json:"to"`               // output when the input is 1
-	Beats  float64 `json:"beats,omitempty"`  // how long one Wave takes
+	Beats  float64 `json:"beats,omitempty"`  // how long one Wave takes, or between each Every
 	Plus   []Input `json:"plus,omitempty"`   // more inputs, mixed in equally
 }
 
@@ -121,7 +122,7 @@ func (w Wire) Inputs() []Input {
 }
 
 // Moment reports whether an input is a moment rather than a level.
-func Moment(in string) bool { return in == Appears || in == Leaves || in == Touch }
+func Moment(in string) bool { return in == Appears || in == Leaves || in == Touch || in == Every }
 
 // Error is a line that isn't a wire, and why.
 type Error struct {
@@ -148,7 +149,7 @@ const word = `[\p{L}\p{N}_]+`
 var (
 	leftOne  = regexp.MustCompile(`^(` + word + `)\s*\.\s*(` + word + `)$`)
 	leftPair = regexp.MustCompile(`^(` + word + `)\s*\(\s*(` + word + `)\s*,\s*(` + word + `)\s*\)$`)
-	leftWave = regexp.MustCompile(`^(?i:wave)\s*\(\s*(\d*\.?\d+)\s*\)$`)
+	leftWave = regexp.MustCompile(`^((?i:wave|every))\s*\(\s*(\d*\.?\d+)\s*\)$`)
 	right    = regexp.MustCompile(`^(` + word + `)(?:\s*\.\s*(` + word + `))?(?:\s+(-?\d*\.?\d+)\s*\.\.\s*(-?\d*\.?\d+))?$`)
 )
 
@@ -216,9 +217,9 @@ func parseLine(text string, colors []string) (Wire, error) {
 // parseInput reads one input from the left of the arrow.
 func parseInput(l string, colors []string) (w Input, err error) {
 	if m := leftWave.FindStringSubmatch(l); m != nil {
-		w.In = Wave
-		if w.Beats, _ = strconv.ParseFloat(m[1], 64); w.Beats < 0.25 || w.Beats > 256 {
-			return w, fmt.Errorf("a wave takes between 0.25 and 256 beats, like wave(8)")
+		w.In = strings.ToLower(m[1])
+		if w.Beats, _ = strconv.ParseFloat(m[2], 64); w.Beats < 0.25 || w.Beats > 256 {
+			return w, fmt.Errorf("%s takes between 0.25 and 256 beats, like %s(8)", w.In, w.In)
 		}
 	} else if m := leftPair.FindStringSubmatch(l); m != nil {
 		w.In = strings.ToLower(m[1])
@@ -238,6 +239,9 @@ func parseInput(l string, colors []string) (w Input, err error) {
 		w.In = strings.ToLower(m[2])
 		if Token(m[1]) == Wave || w.In == Wave {
 			return w, fmt.Errorf("write a wave with its length in beats, like wave(8)")
+		}
+		if Token(m[1]) == Every || w.In == Every {
+			return w, fmt.Errorf("say how many beats, like every(4)")
 		}
 		if Token(m[1]) == PlayheadName {
 			if w.In != Across && w.In != Speed {
