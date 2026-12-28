@@ -895,14 +895,16 @@ const words = (text, fn) => text.split('\n').map((line) => {
   const arrow = wire.indexOf('->');
   return wire.replace(/(?<![.\p{L}\p{N}_])[\p{L}\p{N}_]+(?=\s*[.,)])/gu, (w, i) => (/^\d+$/.test(w) ? w : fn(w.toLowerCase(), arrow >= 0 && i > arrow) ?? w)) + (at < 0 ? '' : line.slice(at));
 }).join('\n');
-// toSong is a layer's wires as Master would write them, and fromSong the other
-// way, without those that are about other layers.
+// without is Master's wires less those about a layer.
+function without(l, text) {
+  const its = token(l.name);
+  return text.split('\n').filter((line) => { let yes = false; words(line, (w) => { if (w === its || w.startsWith(`${its}_`)) yes = true; return null; }); return !yes; }).join('\n');
+}
+// toSong is a layer's wires as Master would write them, and fromSong the other way.
 const toSong = (l, text) => words(text, (w) => (['any', 'all'].includes(w) ? token(l.name) : settings.colors.some((c) => token(c.name) === w) ? token(named(l, w)) : null));
 function fromSong(l, text) {
-  const others = layers.filter((x) => x !== l).map((x) => token(x.name));
-  const about = (line) => { let yes = false; words(line, (w) => { if (others.some((o) => w === o || w.startsWith(`${o}_`))) yes = true; return null; }); return yes; };
   const mine = token(l.name);
-  return words(text.split('\n').filter((line) => !about(line)).join('\n'), (w, after) => (w === mine ? (after ? 'all' : 'any') : w.startsWith(`${mine}_`) ? w.slice(mine.length + 1) : null));
+  return words(text, (w, after) => (w === mine ? (after ? 'all' : 'any') : w.startsWith(`${mine}_`) ? w.slice(mine.length + 1) : null));
 }
 
 // songColors tells Master what there is to wire: each layer as a whole, and
@@ -1094,6 +1096,13 @@ window.platform.layers = {
     const l = layers[i];
     if (l === front) await toFront(layers[i ? i - 1 : 1]);
     layers = layers.filter((x) => x !== l);
+    const left = without(l, song.wires);
+    if (left !== song.wires) {
+      song.wires = left;
+      song.code = '';
+      if (layers.length > 1) await askSong('PATCH', '/api/settings', { wires: left });
+      if (song.open) { window.sheet.swap(''); window.panel.use(shown()); }
+    }
     worker.postMessage({ type: 'drop', id });
     l.synth?.close();
     l.fader?.disconnect();
