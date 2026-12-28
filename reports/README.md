@@ -78,3 +78,4 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `random.mjs` presses both Random buttons a few hundred times and checks what comes out
 - `covered.mjs` checks MIDI timing with the page hidden, as it is behind a DAW: end with `camera` to use the camera
 - `phone-camera.mjs` hides the video, as some phones do, and checks the camera can still be seen
+- `phone-wires.mjs` wires things up with a finger, on a phone-sized screen: give it a size, such as `360x700`

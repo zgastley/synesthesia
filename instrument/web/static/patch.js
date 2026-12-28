@@ -192,7 +192,7 @@ function place() {
   if (!bay.offsetWidth || !nodes.length) return;
   arrange();
   put(all, nodes.every((n) => !n.more || open.has(n.el.dataset.node)) ? 'Close all' : 'Open all');
-  tidy.hidden = !messy && !Object.keys(host.layout()).length;
+  tidy.hidden = narrow() || !messy && !Object.keys(host.layout()).length;
   put(tidy, messy ? 'Put them back' : 'Tidy up');
   cablesOnly();
 }
@@ -217,11 +217,15 @@ const GAP = 5;
 const spare = () => bay.clientWidth - nodes[0].el.offsetWidth; // how far across a box can go
 const spotOf = (n) => { const [r, o] = [n.el.getBoundingClientRect(), bay.getBoundingClientRect()]; return { x: r.x - o.x, y: r.y - o.y }; };
 
+// Across a phone there's only room for the two columns.
+const narrow = () => bay.clientWidth < 400;
+
 // arrange puts the boxes where the player left them: across as a share of the
 // room there is, so it still fits in another window. Boxes that would overlap,
 // because one has been opened or is new, move down.
 function arrange() {
-  const layout = host.layout();
+  bay.classList.toggle('narrow', narrow());
+  const layout = narrow() ? {} : host.layout();
   const free = Object.keys(layout).length > 0;
   bay.classList.toggle('free', free);
   if (!free) {
@@ -286,7 +290,7 @@ function putBox(keep) {
 }
 bay.addEventListener('pointerdown', (e) => {
   const head = e.target.closest('.head, .node .sock');
-  if (!head || e.target.closest('.jack') || e.button || drag || moving) return;
+  if (!head || narrow() || e.target.closest('.jack') || e.button || drag || moving) return;
   const node = nodes.find((n) => n.el.contains(head));
   if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
   const r = node.el.getBoundingClientRect();
@@ -303,7 +307,8 @@ function pulse(c) {
   }
 }
 
-const HINT = 'Drag from dot to dot to connect. Drag a wire to move its nearest end, or click it for its settings. Drag a box to move it.';
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const HINT = TOUCH ? 'Tap a dot on each side to connect them, or drag between them. Tap a name to see everything it has. Tap a wire for its settings.' : 'Drag from dot to dot to connect. Drag a wire to move its nearest end, or click it for its settings. Drag a box to move it.';
 const say = (...parts) => caption.replaceChildren(...(parts.length ? parts.flatMap((p) => [p, ' ']) : [HINT]));
 
 // ---- dragging ----
@@ -424,19 +429,41 @@ bay.addEventListener('pointerdown', (e) => {
   const w = plugged.find((x) => x.line === host.editing()) || plugged.at(-1);
   if (w) unplug(w, side, at(w), e).jack = [side, key]; else begin(side, key, e.clientX, e.clientY);
 });
+// A finger wobbles more than a mouse.
+const strayed = (e, x, y) => Math.hypot(e.clientX - x, e.clientY - y) > (e.pointerType === 'touch' ? 10 : 4);
+// roll scrolls the page while a cable is held near the top or bottom of it by a
+// finger, which can't scroll and drag at once.
+function roll() {
+  if (!drag?.finger || !drag.moved) return;
+  const top = Math.max(0, document.getElementById('screen')?.getBoundingClientRect().bottom || 0); // the picture stays on top
+  const by = drag.y > innerHeight - 50 ? 7 : drag.y < top + 30 ? -7 : 0;
+  const was = scrollY;
+  if (by) { scrollBy(0, by); if (scrollY !== was) follow(); }
+  requestAnimationFrame(roll);
+}
+let tap = null; // where a finger went down while a cable waits for its other end
 window.addEventListener('pointermove', (e) => {
   if (moving) {
-    if (!moving.moved && Math.hypot(e.clientX - moving.x0, e.clientY - moving.y0) > 4) startMoving();
+    if (!moving.moved && strayed(e, moving.x0, moving.y0)) startMoving();
     if (moving.moved) moveTo(e);
     return;
   }
-  if (!drag) return;
+  if (!drag || tap) return;
   [drag.x, drag.y] = [e.clientX, e.clientY];
-  if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 4) lift();
+  if (!drag.moved && strayed(e, drag.x0, drag.y0)) {
+    lift();
+    if (e.pointerType === 'touch') { drag.finger = true; roll(); }
+  }
   else if (drag.moved) follow();
 });
 window.addEventListener('pointerup', (e) => {
   if (moving) { putBox(true); return; }
+  if (tap) {
+    const { x, y } = tap;
+    tap = null;
+    if (drag?.armed && !strayed(e, x, y)) putDown(e);
+    return;
+  }
   if (!drag || drag.armed) return;
   if (drag.moved) { finish(); return; }
   // Just a click. On a wire that's for its settings; on a dot it picks up a new
@@ -446,15 +473,22 @@ window.addEventListener('pointerup', (e) => {
   drag.armed = true;
   lift();
 });
-window.addEventListener('pointercancel', () => { if (moving) putBox(false); if (drag) stop(); });
-window.addEventListener('pointerdown', (e) => {
-  if (!drag?.armed) return;
-  e.preventDefault();
-  e.stopPropagation();
+window.addEventListener('pointercancel', () => {
+  if (tap) { tap = null; return; } // it was a scroll, so the cable keeps waiting
+  if (moving) putBox(false); if (drag) stop();
+});
+function putDown(e) {
   [drag.x, drag.y] = [e.clientX, e.clientY];
   follow();
   finish();
   swallow(500);
+}
+window.addEventListener('pointerdown', (e) => {
+  if (!drag?.armed) return;
+  e.stopPropagation();
+  if (e.pointerType === 'touch') { tap = { x: e.clientX, y: e.clientY }; return; } // it may be a scroll, to reach the other end
+  e.preventDefault();
+  putDown(e);
 }, true);
 let until = 0; // the click that ends a drag isn't for what's under it
 function swallow(ms) { until = performance.now() + ms; }

@@ -191,8 +191,8 @@ let shown = null; // the settings.wires that code came from
 let before = null; // for Undo
 let view = 'patch';
 try { view = Object.keys(VIEWS).find((v) => VIEWS[v] === localStorage.getItem(VIEW_KEY)) || 'patch'; } catch { /* patch */ }
-// Cables need room, so a narrow panel gets the list.
-const roomy = () => $('wires').clientWidth >= 440;
+// Cables need some room, so a very narrow panel gets the list.
+const roomy = () => $('wires').clientWidth >= 290;
 const showing = () => (view === 'patch' && !roomy() ? 'builder' : view);
 
 const token = (color) => color.toLowerCase().replace(/[ -]/g, '_');
