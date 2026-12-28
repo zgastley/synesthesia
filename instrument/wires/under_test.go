@@ -3,7 +3,10 @@
 
 package wires
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // The song's wires go on top of a layer's: loudness multiplies, the rest is
 // the song's where it has any.
@@ -20,5 +23,24 @@ func TestUnder(t *testing.T) {
 	}
 	if *own.Colors["Red"].Loudness != 0.5 || len(own.Colors) != 1 {
 		t.Fatal("it changed the layer's own")
+	}
+}
+
+// Loudness for all reaches a layer's colors once, not again through the layer.
+func TestWhole(t *testing.T) {
+	r := NewRig()
+	r.Whole = []string{"Layer 1"}
+	colors := []string{"Layer 1", "Layer 1 Red"}
+	now := time.Now()
+	var c Controls
+	for range 200 {
+		now = now.Add(30 * time.Millisecond)
+		c = r.Step(now, "wave(4) -> all.loudness 0.5..0.5", colors, nil, 1, 1000)
+	}
+	if c.Colors["Layer 1"].Loudness != nil || c.Loudness == nil || *c.Loudness != 0.5 {
+		t.Fatal("the layer got it too")
+	}
+	if got := c.Colors["Layer 1"].Under(c.Colors["Layer 1 Red"]); got.Loudness == nil || *got.Loudness != 0.5 {
+		t.Fatalf("Red is at %v", got.Loudness)
 	}
 }

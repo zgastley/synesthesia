@@ -35,7 +35,7 @@ function wire(left) {
   const lead = left.slice(0, left.length - word.length);
   if (arrow >= 0) {
     if (left.slice(arrow + 2, left.length - word.length).trim()) return null; // its range
-    const own = CHANGES.filter(([o]) => isOwn(o)).map(([text, , what]) => ({ text, about: what }));
+    const own = CHANGES.filter(([o]) => isOwn(o) && wires.offers(o)).map(([text, , what]) => ({ text, about: what }));
     const who = word.slice(0, dot).toLowerCase();
     if (dot >= 0 && !['beat', 'chord'].includes(who)) return { word: word.slice(dot + 1), items: CHANGES.filter(([o]) => !isOwn(o)).map(([text, , what]) => ({ text, about: what })) };
     return { word, items: [...own, { text: 'all', then: '.', about: 'every color' }, ...colors().map((c) => ({ ...c, then: '.' }))] };

@@ -78,6 +78,7 @@ function sides() {
     { id: 'chord', name: 'Next chord', single: true, socks: [output({ out: 'chord.next' }, 'Next chord')] },
     { id: 'beat', name: 'Beat', off: host.beatOff() && 'off', socks: ['beat.busy', 'beat.loudness', 'beat.swing', 'beat.glitch', 'beat.fill'].map((out) => output({ out }, host.label(out))) },
   ];
+  if (host.scene().apart) return [from, to.filter((n) => !['tempo', 'chord', 'beat'].includes(n.id))]; // those are in Master
   // For the whole song, what only it can change comes first.
   if (host.scene().song) to.sort((a, b) => ['tempo', 'chord', 'beat', 'echo'].includes(b.id) - ['tempo', 'chord', 'beat', 'echo'].includes(a.id));
   return [from, to];

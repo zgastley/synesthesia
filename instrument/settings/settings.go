@@ -244,7 +244,7 @@ func (s Settings) Clone() Settings {
 
 // MaxColors and maxName bound what a file from someone else can ask for.
 const (
-	MaxColors = 64
+	MaxColors = 96 // Master lists eight layers' (browser/platform.js)
 	maxName   = 80 // bytes
 )
 

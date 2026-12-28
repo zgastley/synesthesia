@@ -489,21 +489,25 @@ async function run(source) {
 function show() { window.sheet.notes(); window.wires.draw(); window.scenes?.draw(); }
 
 let typing;
+let running; // playing what was typed
+const play = () => { clearTimeout(typing); running = run(code).catch(() => {}); };
 let drawing = 0;
 window.sheet = {
   // For suggest.js: how the text is read.
   HEAD,
   noteAt,
   known: () => sections(now()),
-  // swap puts another layer's text here, or Master's, and returns what was.
+  // flush plays what's been typed without waiting for a pause.
+  flush() { if (typed) play(); return running; },
+  // swap puts another layer's text here, or Master's, and returns what was, to
+  // give back later. Text with a mistake in it stays as it was written.
   swap(next = '') {
     clearTimeout(typing);
     turn++;
-    const was = code;
-    code = next;
-    errors = notes = [];
+    const was = errors.length ? { code, errors, notes, base } : code;
+    ({ code, errors, notes, base } = next.errors ? next : { code: next, errors: [], notes: [], base: null });
     typed = false;
-    before = base = null;
+    before = null;
     return was;
   },
   // What the Code view shows: the text, the line its wires start on, and
@@ -513,7 +517,7 @@ window.sheet = {
     code = next;
     typed = true;
     clearTimeout(typing);
-    typing = setTimeout(() => run(code), 400);
+    typing = setTimeout(play, 400);
   },
   // Something on the page changed.
   refresh() {
@@ -594,7 +598,7 @@ window.sheet = {
   $('share').before(open);
 }
 box.addEventListener('focus', () => { before = null; });
-box.addEventListener('blur', () => { if (typed) { clearTimeout(typing); run(code); } else show(); });
+box.addEventListener('blur', () => { if (typed) play(); else show(); });
 
 // ---- files, and what can be written ----
 

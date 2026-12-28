@@ -61,6 +61,7 @@ type Reading struct {
 // Controls is what the wires ask for right now.
 type Controls struct {
 	Colors    map[string]Levels
+	Loudness  *float64 // for all, where a Rig has Whole
 	Echo      *float64
 	Tempo     *float64 // above 1 it's BPM
 	Chords    bool     // moments change the chords, not the clock
@@ -117,6 +118,7 @@ func (l Levels) Under(song Levels) Levels {
 // Rig runs a set of wires. Not safe for concurrent use.
 type Rig struct {
 	Playhead *Playhead // crossing a photo; nil without one
+	Whole    []string  // names that stand for several of the others: loudness for all goes to each of those once, and not to these too
 	Beat     float64   // the clock now, for Wave and Every
 	Ahead    float64   // how many beats early Every goes off, so what it sets off lands on the beat
 
@@ -261,7 +263,7 @@ func (r *Rig) Step(now time.Time, code string, colors []string, objects []track.
 			if bpm && !w.inBPM() {
 				continue // shares and BPM don't average
 			}
-			if w.has && w.Out == out && (w.Target == color || w.Target == All) {
+			if w.has && w.Out == out && (w.Target == color || w.Target == All && !(out == Loudness && slices.Contains(r.Whole, color))) {
 				sum += w.From + (w.To-w.From)*w.level
 				start += w.From
 				steady = steady && w.steady()
@@ -301,6 +303,9 @@ func (r *Rig) Step(now time.Time, code string, colors []string, objects []track.
 	c.Beat = BeatLevels{mean(BeatLoudness, ""), mean(BeatBusy, ""), mean(BeatSwing, ""), mean(BeatGlitch, "")}
 	for _, color := range colors {
 		c.Colors[color] = Levels{mean(Pitch, color), mean(Loudness, color), mean(Brightness, color), mean(Bend, color)}
+	}
+	if r.Whole != nil {
+		c.Loudness = mean(Loudness, "")
 	}
 	return c
 }

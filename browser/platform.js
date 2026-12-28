@@ -823,6 +823,9 @@ const outOfSight = () => song?.open || document.body.classList.contains('folded'
 const shown = () => (song?.open ? { ...settings, wires: song.wires, colors: song.colors } : settings);
 // Whatever changes which layer is open, or a whole layer, goes one at a time.
 let switching = Promise.resolve();
+// settled is after whatever is being typed or wired has been played, so it's
+// kept with the layer it's for. (Not inside a queue: playing it may need one.)
+const settled = async () => { await window.sheet?.flush(); await window.wires?.flush(); };
 function queue(fn) {
   const run = switching.then(() => fn());
   switching = run.catch(() => {});
@@ -925,9 +928,9 @@ async function songColors() {
     return [{ ...set.colors[0], name: l.name, port: `${l.id}/`, rgb: [150, 158, 175], enabled: true },
       ...set.colors.map((c) => ({ ...c, name: named(l, c.name), port: `${l.id}/${c.name}`, enabled: c.enabled && seen.includes(c.name) })).filter((c) => c.enabled || used.has(token(c.name)))];
   });
-  if (all.length > 64) { // as many as it takes: whole layers and what's wired come first
+  if (all.length > 96) { // as many as it takes: whole layers and what's wired come first
     const first = (c) => c.port.endsWith('/') || used.has(token(c.name));
-    const keep = new Set([...all.filter(first), ...all.filter((c) => !first(c))].slice(0, 64));
+    const keep = new Set([...all.filter(first), ...all.filter((c) => !first(c))].slice(0, 96));
     all = all.filter((c) => keep.has(c));
   }
   const told = JSON.stringify(all);
@@ -1060,14 +1063,16 @@ window.platform.layers = {
   list: () => layers,
   front: () => front,
   song: () => song,
-  openSong: (on) => queue(() => openSong(on)),
+  openSong: (on) => settled().then(() => queue(() => openSong(on))),
   // rename changes a layer's name, in Master's wires too. It says why not if it can't.
   async rename(id, name) {
+    await settled();
     const l = layers.find((x) => x.id === id);
     name = name.trim().replace(/[\s-]+/g, ' ');
     if (!name || name === l.name) return '';
     const t = token(name);
-    if (!/^[\p{L}\p{N} _]{1,20}$/u.test(name) || !/\p{L}/u.test(name)) return 'Names are up to 20 letters and numbers, with at least one letter.';
+    if (!/^[\p{L}\p{N} _]{1,20}$/u.test(name) || !/^[\p{L}\p{N}_]+$/u.test(t) || // some capitals have a small letter in two parts
+      !/\p{L}/u.test(name)) return 'Names are up to 20 letters and numbers, with at least one letter.';
     if (RESERVED.includes(t) || settings.colors.some((c) => token(c.name) === t)) return `“${name}” means something else in wires.`;
     if (layers.some((x) => x !== l && (token(x.name) === t || token(x.name).startsWith(`${t}_`) || t.startsWith(`${token(x.name)}_`)))) return 'That’s too close to another layer’s name.';
     const was = token(l.name);
@@ -1105,11 +1110,11 @@ window.platform.layers = {
     }
     if (on ? deck.on : l.beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : headOf(l)) * w - 1, 0, 2, h); }
   },
-  select: (id) => queue(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); }),
-  add: () => queue(() => addLayer()),
+  select: (id) => settled().then(() => queue(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); })),
+  add: () => settled().then(() => queue(() => addLayer())),
   removed: () => removed?.l.name || '',
-  restore: () => queue(async () => { const back = removed; removed = null; if (back) await addLayer(back); }),
-  drop: (id) => queue(async () => {
+  restore: () => settled().then(() => queue(async () => { const back = removed; removed = null; if (back) await addLayer(back); })),
+  drop: (id) => settled().then(() => queue(async () => {
     const i = layers.findIndex((l) => l.id === id);
     if (i < 0 || layers.length < 2) return;
     const l = layers[i];
@@ -1142,7 +1147,7 @@ window.platform.layers = {
     window.layers?.draw();
     const it = removed;
     setTimeout(() => { if (removed === it) { removed = null; window.layers?.draw(); } }, 30000);
-  }),
+  })),
   set(id, what) { Object.assign(layers.find((l) => l.id === id), what); mixLayers(); window.layers?.draw(); },
   volume: (v) => { if (v !== undefined) { sound.volume = v; saveSound(); renderMute(); mix(); } return sound.volume; },
   paused: () => paused,
@@ -2222,7 +2227,7 @@ function restartSound() {
 const colorOf = (port, set = settings) => set.colors.find((c) => c.port === port)?.name || port;
 const roleOf = (color, set = settings) => (set.arrangement === 'band' ? set.band.roles[color] || 'off' : '');
 const soundFor = (port, of = { settings, sound, synth }) => { // of: a layer
-  if (port === of.settings.beat.port) return of.sound.kit || ROOMS[of.sound.room].sounds.drum;
+  if (port === of.settings.beat.port) return of.sound.kit || ROOMS[(of !== song ? of : layers[0] === front ? { sound } : layers[0]).sound.room].sounds.drum; // the first layer's, with several
   const color = colorOf(port, of.settings);
   return of.synth.sound(color, roleOf(color, of.settings), of.sound.colors[color]);
 };

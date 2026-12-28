@@ -10,6 +10,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -183,9 +184,12 @@ func (ls *layers) frame(a *app, px js.Value, w, h int) string {
 // of layer 2.
 func (ls *layers) conduct(front *app) string {
 	now := time.Now()
-	names := map[string]string{}
+	names, whole := map[string]string{}, []string{}
 	for _, c := range ls.song.store.Get().Colors {
 		names[c.Port] = c.Name
+		if strings.HasSuffix(c.Port, "/") {
+			whole = append(whole, c.Name)
+		}
 	}
 	var objects []track.Object
 	for _, l := range ls.list {
@@ -213,12 +217,21 @@ func (ls *layers) conduct(front *app) string {
 	}
 	e := ls.song.eng
 	e.Paused, e.Playhead = false, front.eng.Playhead
-	wired := e.Conduct(now, objects)
+	for _, l := range ls.list { // all their lines keep to the clock, so any will do
+		if e.Playhead == nil {
+			e.Playhead = l.eng.Playhead
+		}
+	}
+	wired := e.Conduct(now, objects, whole)
 	for _, l := range ls.list {
 		to := wires.Controls{Echo: wired.Echo, Chords: wired.Chords, ChordStep: wired.ChordStep, Colors: map[string]wires.Levels{}}
 		whole := wired.Colors[names[fmt.Sprintf("%d/", l.id)]]
 		for _, c := range l.store.Get().Colors {
-			if v := whole.Under(wired.Colors[names[fmt.Sprintf("%d/%s", l.id, c.Name)]]); v != (wires.Levels{}) {
+			own, ok := wired.Colors[names[fmt.Sprintf("%d/%s", l.id, c.Name)]]
+			if !ok { // it isn't in Master's list, but it's still one of all
+				own.Loudness = wired.Loudness
+			}
+			if v := whole.Under(own); v != (wires.Levels{}) {
 				to.Colors[c.Name] = v
 			}
 		}

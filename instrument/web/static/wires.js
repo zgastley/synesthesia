@@ -128,6 +128,10 @@ const READY = [
   { name: 'Theremin', on: ({ photo }) => !photo, about: 'One color: up and down picks the note, left and right how loud.', wires: (a) => [`${a}.height -> ${a}.pitch`, `${a}.across -> ${a}.loudness 0.05..1`] },
   { name: 'Tension', on: ({ photo }) => !photo, about: 'Bring two colors together: the pitch strains, then the chord changes when they touch.', wires: (a, b) => [`distance(${a}, ${b}) -> all.bend 0.5..0`, `touch(${a}, ${b}) -> chord.next`] },
 ];
+// With several layers, what's for the whole song is wired in Master.
+const ofSong = (out) => /^(tempo|chord\.|beat\.)/.test(out);
+const apart = () => { const song = window.platform?.layers?.song(); return !!song && !song.open; };
+const fits = (lines) => !apart() || !lines.some((l) => ofSong(l.split('->')[1].trim()));
 const SNIPPETS = {
   photo: (a) => ['playhead.speed -> all.brightness', 'playhead.across -> echo', 'any.height -> all.pitch', `wave(3) + ${a}.height -> ${a}.pitch`, `${a}.appears -> all.brightness`, 'any.thickness -> all.loudness', `${a}.appears -> chord.next`, 'wave(8) -> tempo 80..120', 'every(3) -> beat.glitch 0..0.7'],
   camera: (a, b) => [`${a}.height -> ${b}.brightness`, 'any.speed -> echo', `distance(${a}, ${b}) -> all.bend 0..0.5`, `wave(3) + ${a}.height -> ${a}.pitch`, `${b}.appears -> all.brightness`, 'any.roundness -> all.brightness', `${b}.appears -> chord.next`, 'wave(8) -> tempo 80..120', 'every(3) -> beat.glitch 0..0.7'],
@@ -135,7 +139,7 @@ const SNIPPETS = {
 const onPhoto = () => !!window.platform?.photo?.();
 const kind = () => (onPhoto() ? 'photo' : 'camera');
 // Two colors to write examples with: those in the picture first.
-const examples = () => [...new Set([...inView(), ...settings.colors.filter((c) => c.enabled).map((c) => c.name)])].map(token);
+const examples = () => [...new Set([...(window.platform?.layers?.song()?.open ? window.platform.layers.list().map((l) => l.name) : []), ...inView(), ...settings.colors.filter((c) => c.enabled).map((c) => c.name)])].map(token);
 
 let code = ''; // what's on screen; settings.wires is the last version without mistakes
 let list = []; // code's wires, as the server read them
@@ -176,7 +180,9 @@ function editLine(line, text) {
 // use shows new code and, if every line is a wire, plays it. With a mistake
 // in it, the last good version keeps playing.
 let turn = 0;
-async function use(next) {
+let using; // the latest
+const use = (next) => (using = play(next));
+async function play(next) {
   code = next;
   const mine = ++turn;
   try {
@@ -184,6 +190,12 @@ async function use(next) {
     if (mine !== turn) return; // edited again meanwhile
     list = res.wires;
     errors = res.errors;
+    if (errors.length && window.sheet) { // only the text can hold a mistake, so say why and go back
+      code = settings.wires || '';
+      list = (await api('POST', '/api/wires', { code })).wires;
+      if (mine !== turn) return;
+      errors = [{ line: 0, text: `${errors[0].text}.` }];
+    }
     if (!errors.length && next !== settings.wires) {
       shown = next;
       settings = await api('PATCH', '/api/settings', { wires: next });
@@ -497,7 +509,7 @@ function randomWires() {
   for (let i = 0, want = 3 + Math.floor(Math.random() * 3); i < 60 && wires.size < want; i++) {
     const text = one(ideas)();
     const out = text.split(' -> ')[1].split(' ')[0];
-    if (!wires.has(out)) wires.set(out, text);
+    if (!wires.has(out) && fits([text])) wires.set(out, text);
   }
   return `# Made up at random\n${[...wires.values()].join('\n')}`;
 }
@@ -517,7 +529,7 @@ const patch = window.makePatch($('wires-patch'), {
   source, outText, token, sentence, isMoment, isHit, isPair, steps, pretty, waves: WAVES, every: EVERY, isTimed, waveText,
   square: colorSquare,
   label: (key) => [...READS, ...HITS, ...CHANGES].find(([k]) => k === key)[1].replace(/^Beat: ./, (m) => m.at(-1).toUpperCase()),
-  scene: () => ({ colors: settings.colors, seen: inView(), photo: onPhoto(), line: hasLine(), song: !!window.platform?.layers?.song()?.open }),
+  scene: () => ({ colors: settings.colors, seen: inView(), photo: onPhoto(), line: hasLine(), song: !!window.platform?.layers?.song()?.open, apart: apart() }),
   beatOff: () => settings.beat.style === 'off',
   waiting: (w) => (idle(w) ? 'Waiting for a line. Turn on Line under the picture' : waitingFor(w)),
   editing: () => editing,
@@ -668,7 +680,7 @@ function drawAbout() {
 function drawReady() {
   const here = place();
   const box = $('wires-examples');
-  const offered = READY.filter((r) => !r.on || r.on(here) || linesOf(r).length);
+  const offered = READY.filter((r) => ((!r.on || r.on(here)) && fits(readyLines(r))) || linesOf(r).length);
   const names = offered.map((r) => r.name).join();
   if (box.dataset.names !== names) {
     box.dataset.names = names;
@@ -687,7 +699,7 @@ $('wires-clear').onclick = () => { editing = 0; written.clear(); replaceAll('');
 
 // drawExamples writes the snippets for this picture.
 function drawExamples() {
-  $('wires-snippets').replaceChildren('Add: ', ...SNIPPETS[kind()](...examples()).map((text) => {
+  $('wires-snippets').replaceChildren('Add: ', ...SNIPPETS[kind()](...examples()).filter((text) => fits([text])).map((text) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = text;
@@ -723,7 +735,7 @@ function useSeen() {
 function draw() {
   // The text on show, where its wires start, and what's wrong with it.
   const sheet = window.sheet && settings ? window.sheet.view() : { text: code, first: 0, errors, notes: [], undo: false };
-  const wrongs = [...errors.filter(() => !window.sheet), ...(window.sheet ? sheet.errors : [])];
+  const wrongs = [...errors, ...(window.sheet ? sheet.errors : [])];
   const box = $('wires-code');
   const gone = absent();
   $('wires-absent').hidden = !gone.length;
@@ -790,13 +802,16 @@ function draw() {
 
 const colorsKey = () => settings.colors.map((c) => c.name + c.enabled).join();
 let colorsShown = '';
+let wasApart = false;
 let beatless = null; // whether the beat was off when this was drawn
 $('wires-use-seen').onclick = useSeen;
 window.wires = {
   token,
   words: { READS, HITS, CHANGES },
   draw,
-  forget() { before = null; },
+  forget() { before = null; errors = []; },
+  flush: () => using,
+  offers: (out) => !apart() || !ofSong(out),
   // The picture changed, so what's worth suggesting did too.
   refresh() {
     if (!settings) return;
@@ -817,8 +832,9 @@ window.wires = {
   // The settings changed: here, in another window, or by loading a file.
   render() {
     const beat = settings.beat.style === 'off';
-    if ((settings.wires || '') === shown && colorsKey() === colorsShown && beat === beatless) return;
+    if ((settings.wires || '') === shown && colorsKey() === colorsShown && beat === beatless && apart() === wasApart) return;
     beatless = beat;
+    wasApart = apart();
     colorsShown = colorsKey();
     if ((settings.wires || '') !== shown) code = shown = settings.wires || '';
     use(code);

@@ -116,7 +116,7 @@ function draw() {
   gone.textContent = back && `${back} is removed.`;
   below.hidden = !many;
   above.hidden = !many && !back;
-  if (!many && !held) above.replaceChildren(...(back ? [undo] : []));
+  if (!many && !held) { above.replaceChildren(...(back ? [undo] : [])); below.replaceChildren(); }
   add.disabled = all.length >= layers.most;
   if (!many || held || (naming && document.activeElement?.matches('.layer-rename'))) return;
   const at0 = document.activeElement?.closest?.('.layer') && [document.activeElement.closest('.layer').dataset.layer, document.activeElement.dataset.key, document.activeElement];

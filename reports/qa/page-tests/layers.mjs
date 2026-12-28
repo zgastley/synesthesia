@@ -41,7 +41,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  // pausing
  await click('#play',2500);n=await count(1500);ok('pause stops everything',!Object.keys(n).length,JSON.stringify(n).slice(0,200));ok('and is silent',await level('L.list()[1].synth.meter',300)<.002);await click('#play',600);n=await count(5000);ok('play starts everything',ons(1).length>3&&ons(2).length>=1,[ons(1).length,ons(2).length]);
  // removing, and how much a computer can take
- await ev('L.drop(2)');await sleep(900);ok('removed',JSON.stringify(await ev('L.list().length'))==='1'&&await ev(`document.getElementById('layers-above').hidden`));ok('the first plays on',Object.values(await count(2500))[0]?.length>2);
+ await ev('L.drop(2)');await sleep(900);ok('removed',JSON.stringify(await ev('L.list().length'))==='1'&&await ev(`!L.song()&&document.querySelectorAll('[data-layer]').length===0`));ok('the first plays on',Object.values(await count(2500))[0]?.length>2);
  for(const many of [2,4,8]){while(await ev('L.list().length')<many)await ev('L.add()');await sleep(2500);
   const r=await ev(`(async()=>{const c=platform.debug.synth.ctx,t=performance.now(),a=c.currentTime,frames=[];let last=t;while(performance.now()-t<4000){await new Promise(r=>requestAnimationFrame(r));const n=performance.now();frames.push(n-last);last=n}const s=(performance.now()-t)/1000;frames.sort((x,y)=>x-y);return{audio:(c.currentTime-a)/s,late:frames[Math.floor(frames.length*.95)],load:L.load()}})()`);
   const top=await level('(()=>{const c=platform.debug.synth.ctx,a=new AnalyserNode(c,{fftSize:2048});platform.debug.master.out.connect(a);return a})()',2500);

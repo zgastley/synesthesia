@@ -247,8 +247,10 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 
 // Conduct is Process for an engine that plays no picture of its own: it sets
 // the tempo, plays the beat, and runs wires on objects seen by others, whose
-// boxes are in a picture 1000 wide. It returns what the wires ask for.
-func (e *Engine) Conduct(now time.Time, objects []track.Object) wires.Controls {
+// boxes are in a picture 1000 wide. whole are the colors that stand for a
+// whole layer. It returns what the wires ask for.
+func (e *Engine) Conduct(now time.Time, objects []track.Object, whole []string) wires.Controls {
+	e.rig.Whole = whole
 	if e.resetReq.Swap(false) {
 		e.beat.Again()
 	}

@@ -438,6 +438,7 @@ body:not(.folded) #layers-above, body:not(.folded) #layers-below { max-height: 3
 .layer-rename { flex: 1; min-width: 80px; max-width: 220px; margin: 0; }
 #song-about { display: none; margin: 0 0 8px; }
 .master-open #song-about { display: block; }
+.master-open :is(#keep-wires, #keep-tempo) { display: none; } /* scenes are the layers' */
 #together { display: none; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .master-open #together { display: block; }
 /* What's here is one layer's, so it's not Master's. */
