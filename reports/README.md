@@ -76,3 +76,4 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `monkey.mjs` plays at random; the tag's number is the seed: `mk7 45 camera`
 - `soak.mjs` plays for minutes and watches for leaks: `so 5`
 - `random.mjs` presses both Random buttons a few hundred times and checks what comes out
+- `covered.mjs` checks MIDI timing with the page hidden, as it is behind a DAW: end with `camera` to use the camera

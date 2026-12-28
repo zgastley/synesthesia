@@ -65,7 +65,13 @@ function ask(method, url, body) {
   });
 }
 
+const waitingFor = new Map(); // what to do when each later is up
 const handlers = {
+  later({ id }) {
+    const fn = waitingFor.get(id);
+    waitingFor.delete(id);
+    fn();
+  },
   reply({ id, body, error }) {
     const w = waiting.get(id);
     waiting.delete(id);
@@ -112,6 +118,15 @@ const handlers = {
 worker.onmessage = ({ data }) => handlers[data.type](data);
 worker.onerror = () => handlers.crash({ error: "The instrument couldn't load." });
 worker.postMessage({ type: 'start', saved: store.get(SETTINGS_KEY) || '' });
+
+// later is a timer the browser leaves alone. It slows a page's own to one a
+// second when the page is hidden or covered, as it is behind a DAW, but not a
+// worker's.
+let laters = 0;
+const later = (fn, ms) => {
+  waitingFor.set(++laters, fn);
+  worker.postMessage({ type: 'later', id: laters, ms });
+};
 
 const cameraNote = (text) => worker.postMessage({ type: 'cameraNote', text });
 
@@ -483,7 +498,8 @@ document.getElementById('ableton').before(card);
   const record = el('<button id="film" class="btn" type="button" aria-pressed="false"><i></i><span>Record</span></button>');
   if (innerWidth >= 1000) document.querySelector('.header-actions').append(record);
   else document.getElementById('beat-here').before(record); // in reach, like Play
-  document.querySelector('.header-actions').append(el('<button id="share" class="btn" type="button">Share</button>'), el('<button id="theme" class="btn" type="button"></button>'));
+  document.querySelector('.header-actions').append(el('<button id="share" class="btn" type="button">Share</button>'), el('<button id="theme" class="btn" type="button"></button>'),
+    el('<a id="github" class="btn" href="https://github.com/zgastley/synesthesia" title="The code and the manual, on GitHub" aria-label="GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>'));
 }
 
 const $ = (id) => document.getElementById(id);
@@ -1127,15 +1143,15 @@ function run() {
 
 const onCamera = video.requestVideoFrameCallback
   ? (fn) => video.requestVideoFrameCallback(fn)
-  : (fn) => setTimeout(fn, 16);
+  : (fn) => later(fn, 16);
 // The browser may stop reporting camera pictures while the page is covered or
 // in the background. Carry on without it: people play with other windows open.
 const onPicture = (fn) => {
-  if (photo) return setTimeout(fn, 20);
+  if (photo) { later(fn, 20); return; }
   let done = false;
   const once = () => { if (!done) { done = true; fn(); } };
   onCamera(once);
-  return setTimeout(once, 200);
+  later(once, document.hidden ? 33 : 200);
 };
 let sentAt = 0;
 let pictureWaiting = false;

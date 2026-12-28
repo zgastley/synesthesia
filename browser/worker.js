@@ -58,6 +58,7 @@ self.onmessage = async ({ data }) => {
     ready.catch((err) => crash(String(err.message || err)));
     return;
   }
+  if (data.type === 'later') { setTimeout(() => postMessage(data), data.ms); return; }
   try { await ready; } catch { return; }
   commands[data.type](data);
 };

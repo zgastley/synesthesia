@@ -189,8 +189,8 @@ port and use MIDI Map (Cmd/Ctrl+M).
 
 Some things to know before a show:
 
-- **Keep the page visible.** Browsers slow down hidden tabs to about one update a second,
-  and your timing goes with them. Give it its own window beside your DAW.
+- Your DAW can cover the page. In Chrome the timing stays steady while it's hidden. Don't
+  minimize it or let the computer sleep, since I haven't tested either.
 - It doesn't send MIDI clock. Set the same tempo in both. The [desktop app](#the-desktop-app) does send clock.
 - **Record** has no sound while you're using MIDI ports. Record the audio in your DAW.
 - The mixer's color sliders, Mute and Solo still work. The overall volume, Echo, Space, Wear and
@@ -274,7 +274,7 @@ make run ARGS="-replay recordings/x.jsonl"  # play back a recorded session, no c
 | A color isn't found | More light. Then check it isn't switched off |
 | "No MIDI port for: red" | The port is missing or named something else. Names have to contain the color |
 | MIDI is blocked | Allow MIDI for the page in the browser's site settings, then choose **MIDI ports** again |
-| MIDI notes come in late or in clumps | The tab is hidden or covered. Give it its own window |
+| MIDI notes come in late or in clumps | Reload the page to get the latest version. If it still happens, keep the page visible beside your DAW |
 | Notes bend all over the place | Untick **MPE**, or use an instrument that supports it |
 
 If it's still broken, [open an issue](https://github.com/zgastley/synesthesia/issues) and say
