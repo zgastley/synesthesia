@@ -794,6 +794,7 @@ let beatless = null; // whether the beat was off when this was drawn
 $('wires-use-seen').onclick = useSeen;
 window.wires = {
   token,
+  words: { READS, HITS, CHANGES },
   draw,
   forget() { before = null; },
   // The picture changed, so what's worth suggesting did too.

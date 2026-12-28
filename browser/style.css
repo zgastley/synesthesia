@@ -191,6 +191,19 @@ label.idle { opacity: .6; }
 .why { color: var(--accent); }
 #wires-code { height: min(62vh, 560px); }
 #code-card[hidden] { display: none; }
+/* Suggestions while writing. */
+.code { position: relative; }
+#suggest { position: absolute; z-index: 1; box-sizing: border-box; width: max-content; min-width: 150px; max-width: min(420px, 100%); max-height: 216px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
+#suggest[hidden] { display: none; }
+#suggest li { display: flex; gap: 14px; align-items: baseline; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+#suggest b { flex: none; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+#suggest span { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+#suggest li:hover { background: var(--bg); }
+#suggest .is b { color: var(--accent); }
+#suggest li[aria-selected=true] { background: var(--accent); color: var(--on-accent); }
+#suggest li[aria-selected=true] :is(b, span) { color: inherit; }
+#suggest .hint { color: var(--muted); cursor: default; }
+@media (pointer: coarse) { #suggest li { padding: 9px 10px; } }
 .code-bar { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .code-bar .muted { flex: 1; font-size: 12px; }
 .code-bar .btn { flex: none; }

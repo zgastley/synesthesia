@@ -26,13 +26,14 @@ const percent = {
   read: (t) => { const n = t.replace(/\s*%$/, ''); return NUMBER.test(n) ? Number((Number(n) / 100).toPrecision(10)) : undefined; },
   takes: 'a percentage, like 50%',
 };
-const yes = { show: (v) => (v ? 'yes' : 'no'), read: (t) => new Map([['yes', true], ['on', true], ['true', true], ['no', false], ['off', false], ['false', false]]).get(plain(t)), takes: 'yes or no' };
+const yes = { show: (v) => (v ? 'yes' : 'no'), read: (t) => new Map([['yes', true], ['on', true], ['true', true], ['no', false], ['off', false], ['false', false]]).get(plain(t)), takes: 'yes or no', options: ['yes', 'no'] };
 const text = { show: String, read: (t) => t, takes: 'something' };
 // one of some ids, each with the words the page uses for it
 const choice = (words) => ({
   show: (v) => words[v] ?? String(v),
   read: (t) => Object.keys(words).find((id) => plain(words[id]) === plain(t)) ?? Object.keys(words).find((id) => plain(id) === plain(t)),
   takes: list(Object.values(words)),
+  options: Object.values(words), // for suggest.js
 });
 const oneOf = (values) => choice(Object.fromEntries(values.map((v) => [v, v])));
 const numbers = (...most) => ({
@@ -87,6 +88,7 @@ const colorSound = {
     return on === undefined || sound === undefined || !(level >= 0 && level <= 2) ? undefined : [on, sound, level];
   },
   takes: 'on or off, then a sound and a level from 0% to 200% if you want other ones, like: on, Felt piano, 80%',
+  parts: [['on', 'off'], Object.values(sounds)], // choices between the commas
 };
 
 // ---- the lines ----
@@ -485,6 +487,10 @@ function show() { window.sheet.notes(); window.wires.draw(); window.scenes?.draw
 let typing;
 let drawing = 0;
 window.sheet = {
+  // For suggest.js: how the text is read.
+  HEAD,
+  noteAt,
+  known: () => sections(now()),
   // What the Code view shows: the text, the line its wires start on, and
   // what's wrong with it.
   view() { const t = sync(); return { text: t, first: parse(t, now()).wiresAt, errors, notes, undo: !!before }; },

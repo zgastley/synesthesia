@@ -139,6 +139,10 @@ Join inputs with `+` to mix them, like `wave(3) + red.height -> red.pitch`.
 The code has everything else in it as well: the drawing, the chords, the mixer. Edit a
 line and you hear the change.
 
+It suggests what could come next as you type: **Enter** or **Tab** takes a suggestion, **Escape**
+closes the list. Click a value, like the beat's, to see its choices, or press **Ctrl+Space** (or
+**Alt+Down**) and go through them with the arrow keys: each one plays, and **Escape** puts yours back.
+
 ## Saving and sharing
 
 - **+ Save this** keeps a scene in your browser. Clear your browser data and it's gone.

@@ -26,10 +26,10 @@ SOURCE := https://github.com/zgastley/synesthesia
 browser:
 	mkdir -p dist/browser
 	cp browser/look/* dist/browser/
-	cp instrument/web/static/index.html instrument/web/static/app.js instrument/web/static/wires.js instrument/web/static/patch.js browser/worker.js browser/scratch.js browser/glitch.js browser/desk.js browser/scenes.js browser/sheet.js browser/record.js color-config.json "$$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/browser/
+	cp instrument/web/static/index.html instrument/web/static/app.js instrument/web/static/wires.js instrument/web/static/patch.js browser/worker.js browser/scratch.js browser/glitch.js browser/desk.js browser/scenes.js browser/sheet.js browser/suggest.js browser/record.js color-config.json "$$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/browser/
 	cat browser/synth.js browser/board.js browser/platform.js > dist/browser/platform.js
 	cat instrument/web/static/style.css browser/style.css > dist/browser/style.css
-	sed -e '/<meta charset="utf-8">/r browser/head.html' -e '/<link rel="icon" href="data:,">/d' -e 's#</body>#<script src="desk.js"></script><script src="scenes.js"></script><script src="sheet.js"></script><script src="record.js"></script></body>#' instrument/web/static/index.html > dist/browser/index.html
+	sed -e '/<meta charset="utf-8">/r browser/head.html' -e '/<link rel="icon" href="data:,">/d' -e 's#</body>#<script src="desk.js"></script><script src="scenes.js"></script><script src="sheet.js"></script><script src="suggest.js"></script><script src="record.js"></script></body>#' instrument/web/static/index.html > dist/browser/index.html
 	(printf 'Synesthesia\nCopyright (C) 2024-2026 Zach Gastley\nSource: %s\n\n' $(SOURCE); cat LICENSE; \
 	  for f in go fraunces sora; do printf '\n\n---- %s ----\n\n' $$f; cat licenses/$$f.txt; done) > dist/browser/licenses.txt
 	GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o dist/browser/chromesthesia.wasm ./cmd/browser
@@ -45,7 +45,7 @@ browser-serve: browser
 .PHONY: site site-test site-serve
 ESBUILD := go run github.com/evanw/esbuild/cmd/esbuild@v0.25.0 --log-level=warning --minify --legal-comments=none
 GARBLE := $(CURDIR)/dist/tools/garble
-SCRIPTS := platform app patch wires desk scenes sheet record
+SCRIPTS := platform app patch wires desk scenes sheet suggest record
 SITE = dist/site
 HOOK = --drop-labels=DEV
 site-test:
