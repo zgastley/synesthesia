@@ -6,6 +6,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"image"
 	"math"
@@ -61,6 +62,65 @@ func (ls *layers) add(id int, from *app) {
 	ls.song.tick()
 	from.eng.Follows = true
 	from.eng.Reset() // its beat stops
+}
+
+// rebuild puts these layers in place of all there are, and says what their
+// settings came out as. Pictures come after, one by one: see loadPhoto. was is
+// the layer in front until now.
+func (ls *layers) rebuild(was *app, body string) (*app, reply) {
+	var want struct {
+		Front  int `json:"front"`
+		Layers []struct {
+			ID       int             `json:"id"`
+			Beats    float64         `json:"beats"`
+			Settings json.RawMessage `json:"settings"`
+		} `json:"layers"`
+	}
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		return was, reply{Error: "bad layers: " + err.Error()}
+	}
+	list, front := []*app{}, (*app)(nil)
+	came := map[int]*settings.Settings{}
+	for _, l := range want.Layers {
+		s := was.fresh.Clone()
+		if err := json.Unmarshal(l.Settings, &s); err != nil {
+			return was, reply{Error: "bad settings: " + err.Error()}
+		}
+		if l.ID <= 0 || came[l.ID] != nil {
+			return was, reply{Error: "layers need numbers of their own"}
+		}
+		a := &app{id: l.ID, beats: l.Beats, fresh: was.fresh, store: settings.NewStore(was.fresh.Clone(), "")}
+		a.store.Update(func(to *settings.Settings) { *to = forBrowser(s) })
+		came[a.id] = a.store.Get()
+		list = append(list, a)
+		if a.id == want.Front {
+			front = a
+		}
+	}
+	if front == nil {
+		return was, reply{Error: "none of the layers is in front"}
+	}
+	for _, a := range ls.everyone() {
+		a.eng.Reset()
+		close(a.done)
+	}
+	clock := was.eng.Clock
+	ls.list, ls.song, ls.playing, ls.held = list, nil, false, -1
+	for _, a := range list {
+		a.eng = engine.New(a.store, midiOut{a.id})
+		a.eng.Clock, a.eng.Follows = clock, len(list) > 1
+		a.tick()
+	}
+	if len(list) > 1 {
+		s := front.store.Get().Clone()
+		s.Wires = ""
+		ls.song = &app{store: settings.NewStore(s, ""), fresh: was.fresh}
+		ls.song.eng = engine.New(ls.song.store, midiOut{0})
+		ls.song.eng.Clock = clock
+		ls.song.tick()
+		ls.share(front)
+	}
+	return front, reply{Body: came}
 }
 
 func (ls *layers) drop(a *app) {

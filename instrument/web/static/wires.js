@@ -584,7 +584,7 @@ $('wires-code').oninput = (e) => {
 $('wires-code').onscroll = () => { $('wires-values').scrollTop = $('wires-code').scrollTop; };
 $('wires-copy').onclick = async () => {
   try {
-    await navigator.clipboard.writeText($('wires-code').value);
+    await navigator.clipboard.writeText(window.sheet?.all() || $('wires-code').value);
     $('wires-copy').textContent = 'Copied';
   } catch {
     $('wires-code').select();

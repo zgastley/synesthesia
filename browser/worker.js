@@ -74,6 +74,18 @@ const commands = {
   front: (m) => { chroma.front(m.id, m.beats); behind.add(front); behind.delete(m.id); front = m.id; step(); },
   again: () => chroma.again(),
   play: (m) => chroma.play(m.on, m.beat, m.beats),
+  picture: (m) => chroma.picture(m.layer, new Uint8Array(m.pixels), m.w, m.h, m.drawing),
+  rebuild: (m) => {
+    const got = JSON.parse(chroma.rebuild(m.body));
+    if (!got.error) {
+      const { front: next, layers } = JSON.parse(m.body);
+      behind.clear();
+      front = next;
+      if (layers.length > 1) for (const l of [{ id: 0 }, ...layers]) if (l.id !== front) behind.add(l.id);
+      step();
+    }
+    postMessage({ type: 'reply', id: m.id, ...got });
+  },
   drop: (m) => { chroma.drop(m.id); behind.delete(m.id); if (behind.size === 1) behind.clear(); step(); },
   cameraNote: (m) => chroma.cameraNote(m.text),
 };

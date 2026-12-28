@@ -24,6 +24,7 @@ const store = {
 let settings = null; // the latest from the worker
 const EFFECTS = ['echo', 'space', 'wear', 'shape'];
 const sound = { room: 'Dusk', echo: 1, space: 1, wear: 1, shape: 1, scan: 16, cameraScan: 0, kit: '', boxes: {}, levels: {}, volume: 1, lock: false, keepTempo: false, keepWires: false, output: 'builtin', muted: false, colors: {} };
+const FRESH_SOUND = structuredClone({ ...sound, lastLine: 16 });
 try { Object.assign(sound, JSON.parse(store.get(SOUND_KEY))); } catch { /* unreadable: keep the defaults */ }
 if (!Object.hasOwn(ROOMS, sound.room)) sound.room = 'Dusk';
 sound.colors = Object.fromEntries(Object.entries(sound.colors || {}).filter(([, v]) => Object.hasOwn(INSTRUMENTS, v)));
@@ -46,8 +47,18 @@ const cleanLevels = (l) => Object.fromEntries(Object.entries(l && typeof l === '
   .map(([k, v]) => [k, Math.max(0, Math.min(2, v))]).filter(([, v]) => v !== 1).sort(([a], [b]) => (a < b ? -1 : 1)));
 sound.levels = cleanLevels(sound.levels);
 sound.volume = Number.isFinite(sound.volume) ? Math.max(0, Math.min(1, sound.volume)) : 1;
+// cleanSound is what a layer keeps of sound, from outside: only what makes sense.
+function cleanSound(from) {
+  const s = { ...structuredClone(FRESH_SOUND), ...(from && typeof from === 'object' ? from : {}) };
+  if (!Object.hasOwn(ROOMS, s.room)) s.room = 'Dusk';
+  for (const k of EFFECTS) s[k] = Number.isFinite(s[k]) ? Math.max(0, Math.min(2, s[k])) : 1;
+  for (const k of ['scan', 'cameraScan', 'lastLine']) if (![0, 8, 16, 32].includes(Number(s[k]))) s[k] = FRESH_SOUND[k]; else s[k] = Number(s[k]);
+  s.colors = Object.fromEntries(Object.entries(s.colors || {}).filter(([, v]) => Object.hasOwn(INSTRUMENTS, v)));
+  if (!Object.hasOwn(KITS, s.kit)) s.kit = '';
+  return { ...Object.fromEntries(OWN.map((k) => [k, s[k]])), boxes: cleanBoxes(s.boxes), levels: cleanLevels(s.levels), lock: s.lock === true };
+}
 const loudness = () => (sound.muted ? 0 : 0.9 * sound.volume ** 2);
-const saveSound = () => store.set(SOUND_KEY, JSON.stringify(sound));
+const saveSound = () => { store.set(SOUND_KEY, JSON.stringify(sound)); keepStack(); };
 
 // ---- worker ----
 
@@ -208,7 +219,7 @@ function alone(strict) {
   }
   return { ...settings, wires: [settings.wires, wires].filter((t) => t?.trim()).join('\n') };
 }
-const keepSettings = () => store.set(SETTINGS_KEY, JSON.stringify(alone()));
+const keepSettings = () => { store.set(SETTINGS_KEY, JSON.stringify(alone())); keepStack(); };
 
 window.platform = {
   async api(method, url, body) {
@@ -273,7 +284,7 @@ window.platform = {
   soundTab: (id) => soundTab(id),
   setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; for (const l of everyone()) if (l.sound) l.sound.kit = sound.kit; saveSound(); },
   boxes: () => (song?.open ? song.boxes : sound.boxes),
-  setBoxes(b) { if (song?.open) { song.boxes = cleanBoxes(b); return; } sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
+  setBoxes(b) { if (song?.open) { song.boxes = cleanBoxes(b); keepStack(); return; } sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
   setLevels(l) { sound.levels = cleanLevels(l); saveSound(); mix(); },
   // pickRoom is the player choosing; held notes start again in the new sound.
   async pickRoom(room) {
@@ -288,6 +299,8 @@ window.platform = {
     synth?.setRoom(room, settings.tempo.bpm, sound.wear);
     renderSounds();
   },
+  stack: { now: snapshot, plainly: () => plainly(snapshot()), put: (stack, quietly) => settled().then(() => queue(() => putStack(stack, quietly))), restore: restoreStack, freshSound: () => cleanSound({}), changed: keepStack,
+    putNow: (stack, quietly) => queue(() => putStack(stack, quietly)) }, // for the code, which settled waits for
   applyScene(scene) { return queue(() => this.putScene(scene)); },
   async putScene({ settings: { ...next }, room, colors, scan, cameraScan, echo = 1, space = 1, wear = 1, shape = 1, kit = '', boxes, levels = {}, lock = false, off }) {
     document.activeElement?.blur(); // a control being held keeps its own value otherwise
@@ -320,9 +333,15 @@ window.platform = {
   // put it all back at once.
   sounds: SOUND_NAMES,
   shapes: { kinds: Object.keys(Board.KINDS), paints: Object.keys(Board.PAINTS), most: Board.MOST },
-  everything() {
+  // l is another layer than the one on the page, or its like.
+  everything(l) {
+    if (l && !l.settings) { // Master
+      const base = this.everything(layers.length > 1 ? { ...front, ...inFront() } : undefined);
+      return { ...base, master: true, boxes: l.boxes, settings: { ...base.settings, wires: l.wires, colors: song?.colors || base.settings.colors }, shapes: [] };
+    }
+    if (l) return structuredClone({ settings: l.settings, ...cleanSound(l.sound), master: false, scan: String(l.sound.scan ?? 16), cameraScan: String(l.sound.cameraScan ?? 0), shapes: Board.clean(l.drawing) || [] });
     const { room, colors, kit, boxes, levels, echo, space, wear, shape, lock, scan, cameraScan } = sound;
-    return structuredClone({ settings: shown(), room, colors, kit, boxes, levels, echo, space, wear, shape, lock: !!lock, ...(song?.open && { boxes: song.boxes }), scan: String(scan), cameraScan: String(cameraScan), shapes: board.shapes });
+    return structuredClone({ settings: shown(), master: !!song?.open, room, colors, kit, boxes, levels, echo, space, wear, shape, lock: !!lock, ...(song?.open && { boxes: song.boxes }), scan: String(scan), cameraScan: String(cameraScan), shapes: board.shapes });
   },
   change(next) { return queue(() => this.putAll(next)); },
   async putAll(next) {
@@ -792,18 +811,22 @@ function wakeSynth() {
     master.in.connect(master.out).connect(ctx.destination);
     master.meter = ctx.createAnalyser();
     master.out.connect(master.meter);
-    synth = makeSynth(front, settings, sound, ctx);
-    setSolo(solo);
-    mix();
-    synth.muted = sound.muted;
-    for (const l of everyone()) if (l !== front) wakeLayer(l); // the sound was restarted
-    mixLayers();
+    wakeAll(ctx);
     // The system can pause audio, e.g. when headphones are unplugged.
     synth.ctx.onstatechange = wake;
     // An iPhone's silent switch would mute it otherwise.
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* it keeps its own way */ }
   }
   wake();
+}
+// wakeAll gives every layer its sounds.
+function wakeAll(ctx) {
+  synth = makeSynth(front, settings, sound, ctx);
+  setSolo(solo);
+  mix();
+  synth.muted = sound.muted;
+  for (const l of everyone()) if (l !== front) wakeLayer(l);
+  mixLayers();
 }
 
 let master = null; // where every layer's sound comes together
@@ -895,15 +918,15 @@ function headOf(l) {
   if (!paused && l.beats && deck.clock) l.head = wrap((deck.clock.beat + (performance.now() - deck.clock.at) / 60000 * deck.clock.bpm) / l.beats);
   return l.head;
 }
-// setAside puts what's in front in its place in the list.
-function setAside() {
-  Object.assign(front, {
-    synth, settings, solo1: solo, shapes, head: deck.head, beats: deck.on ? deck.beats : 0,
+// inFront is what the front layer is made of now. setAside puts it in its place in
+// the list.
+const inFront = () => ({
+    settings, solo1: solo, shapes, head: deck.head, beats: deck.on ? deck.beats : 0,
     sound: structuredClone(Object.fromEntries(OWN.map((k) => [k, sound[k]]))),
     drawing: board.shapes, past: board.past, pasts: board.pasts, song: board.song,
     from: isOpening() ? 'camera' : onBoard() ? 'canvas' : photo ? 'photo' : 'camera', photo: onBoard() ? null : photo, photoColors, photoObjects, now: [], scenes: window.scenes.swap(),
-  });
-}
+});
+function setAside() { Object.assign(front, { synth }, inFront()); }
 // What a layer's color is called in Master's wires: layer_1_red.
 const named = (l, color) => `${l.name}_${color}`;
 const token = (s) => s.toLowerCase().replace(/[ -]/g, '_'); // as in wires.js
@@ -1007,13 +1030,17 @@ async function toFront(next) {
   front = next;
   mixLayers();
   worker.postMessage({ type: 'front', id: next.id, beats: line });
+  front0.code = window.sheet.swap(next.code);
+  showLayer(next);
+}
+// showLayer puts a layer that's now in front on the page.
+function showLayer(next) {
   Object.assign(sound, structuredClone(next.sound));
   ({ synth, settings, shapes, solo1: solo } = next);
   Object.assign(board, { shapes: next.drawing, past: next.past, pasts: next.pasts, song: next.song, picked: -1, drag: null });
   board.paint();
   board.keep();
   window.scenes.swap(next.scenes);
-  front0.code = window.sheet.swap(next.code);
   busy = false;
   drawn = [];
   lastSeen.clear();
@@ -1043,6 +1070,207 @@ async function toFront(next) {
   $('problem').textContent = '';
   if (next.from === 'camera') start(true);
   playBehind();
+  keepStack();
+}
+
+// ---- the whole stack ----
+// Every layer at once, as plain data: to keep between visits, save as a scene,
+// share, write as code, and put back.
+
+const STACK_KEY = 'synesthesia-stack';
+const LAYER_KEEPS = ['id', 'name', 'level', 'muted', 'solo', 'from', 'settings', 'sound', 'song', 'photoKey', 'photoColors', 'code'];
+const codeText = (c) => (typeof c === 'string' ? c : c?.code || '');
+
+// snapshot is the stack with what can't be written down too: photos, and undo steps.
+function snapshot() {
+  const text = window.sheet.text();
+  for (const l of layers) keepPhoto(l === front ? (onBoard() ? null : photo) : l.photo);
+  const list = layers.map((l) => {
+    const x = l === front ? { ...l, ...inFront(), code: song?.open ? l.code : text } : l;
+    return { ...x, synth: null, fader: null, settings: structuredClone(x.settings), code: codeText(x.code), photoKey: photoKeys.get(x.photo) };
+  });
+  return { front: front.id, layers: list, song: song && { wires: song.wires, boxes: song.boxes, code: codeText(song.open ? text : song.code) } };
+}
+// plainly is a snapshot as it can be written down.
+const plainly = (stack) => ({
+  front: stack.front, song: stack.song,
+  layers: stack.layers.map((l) => ({
+    ...Object.fromEntries(LAYER_KEEPS.map((k) => [k, l[k]])), drawing: Board.clean(l.drawing),
+    scenes: (({ active, mode, activeKey, activeDrawing, stock, stockBeat, last }) => ({ active, mode, activeKey, activeDrawing, stock, stockBeat, last }))(l.scenes),
+  })),
+});
+
+// Photos are too big for where the rest is kept, so they have a place of their own.
+const photoKeys = new WeakMap(); // picture → its name there
+const shelf = (mode, fn) => new Promise((resolve) => {
+  try {
+    const ask = indexedDB.open('synesthesia', 1);
+    ask.onupgradeneeded = () => ask.result.createObjectStore('photos');
+    ask.onerror = () => resolve(null);
+    ask.onsuccess = () => {
+      const db = ask.result;
+      const t = db.transaction('photos', mode);
+      const got = fn(t.objectStore('photos'));
+      t.oncomplete = () => { db.close(); resolve(got?.result ?? null); };
+      t.onabort = t.onerror = () => { db.close(); resolve(null); };
+    };
+  } catch { resolve(null); }
+});
+function keepPhoto(picture) {
+  if (!picture || photoKeys.has(picture)) return;
+  const key = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+  photoKeys.set(picture, key);
+  const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(picture.width * scale)), height: Math.max(1, Math.round(picture.height * scale)) });
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; // behind see-through PNGs
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(picture, 0, 0, c.width, c.height);
+  c.toBlob((blob) => { if (blob) shelf('readwrite', (s) => s.put(blob, key)); }, 'image/jpeg', 0.9);
+}
+
+// keepStack keeps it for the next visit, once things have settled. One layer
+// without a photo is kept as it always was.
+let restored = false; // not before the last visit's is back
+let keeping = 0;
+function keepStack() {
+  if (!restored) return;
+  clearTimeout(keeping);
+  keeping = setTimeout(keepNow, 400);
+}
+function keepNow() {
+  clearTimeout(keeping);
+  keeping = 0;
+  if (!restored || !settings || crashed) return;
+  if (layers.length > 1 || (photo && !onBoard())) store.set(STACK_KEY, JSON.stringify(plainly(snapshot())));
+  else try { localStorage.removeItem(STACK_KEY); } catch { /* nothing kept */ }
+}
+window.addEventListener('pagehide', () => { if (keeping) keepNow(); });
+
+// whyNot says why a layer can't have a name, if it can't.
+function whyNot(name, others) {
+  const t = token(name);
+  if (!/^[\p{L}\p{N} _]{1,20}$/u.test(name) || !/^[\p{L}\p{N}_]+$/u.test(t) || // some capitals have a small letter in two parts
+    !/\p{L}/u.test(name)) return 'Names are up to 20 letters and numbers, with at least one letter.';
+  if (RESERVED.includes(t) || settings.colors.some((c) => token(c.name) === t)) return `“${name}” means something else in wires.`;
+  if (others.some((x) => token(x) === t || token(x).startsWith(`${t}_`) || t.startsWith(`${token(x)}_`))) return 'That’s too close to another layer’s name.';
+  return '';
+}
+
+// cleanStack checks a stack from outside: a link, a file, or an old visit.
+function cleanStack(stack) {
+  const list = Array.isArray(stack?.layers) ? stack.layers.filter((l) => l?.settings && typeof l.settings === 'object').slice(0, MOST_LAYERS) : [];
+  if (!list.length) return null;
+  const ids = new Set();
+  const names = [];
+  const alone = list.length < 2;
+  const out = list.map((l, i) => {
+    const id = Number.isInteger(l.id) && l.id > 0 && l.id < 10000 && !ids.has(l.id) ? l.id : Math.max(i, ...ids) + 1;
+    ids.add(id);
+    let name = String(l.name || '').trim();
+    for (let n = id; whyNot(name, names); n++) name = `Layer ${n}`;
+    names.push(name);
+    const from = ['canvas', 'camera', 'photo'].includes(l.from) ? l.from : 'canvas';
+    return {
+      ...l, id, name, from, settings: alone ? l.settings : { ...l.settings, wires: splitWires(String(l.settings.wires || ''))[0] }, level: Number.isFinite(l.level) ? Math.max(0, Math.min(1, l.level)) : 1, muted: l.muted === true, solo: l.solo === true,
+      sound: cleanSound(l.sound), drawing: Board.clean(l.drawing) || structuredClone(Board.START), song: typeof l.song === 'string' ? l.song : '',
+      photoColors: Array.isArray(l.photoColors) ? l.photoColors.filter((n) => typeof n === 'string').slice(0, 100) : [], code: codeText(l.code).slice(0, 60000),
+      scenes: { active: '', mode: '', activeKey: '', activeDrawing: '', stock: null, stockBeat: null, last: 'Moonrise', ...l.scenes, befores: l.scenes?.befores || [], kept: null, did: null, lost: null },
+    };
+  });
+  const s = stack.song || {};
+  return { front: ids.has(stack.front) ? stack.front : out[0].id, layers: out, song: { wires: typeof s.wires === 'string' ? s.wires : '', boxes: cleanBoxes(s.boxes), code: codeText(s.code).slice(0, 60000) } };
+}
+
+// putStack puts a stack in place of every layer there is. quietly leaves the
+// camera off: nobody has asked for it.
+async function putStack(from, quietly) {
+  const stack = cleanStack(from);
+  if (!stack) throw new Error('no layers');
+  for (const l of stack.layers) {
+    if (l.from !== 'photo') { l.photo = null; continue; }
+    if (!l.photo && l.photoKey) {
+      const blob = await shelf('readonly', (s) => s.get(String(l.photoKey)));
+      l.photo = blob && await createImageBitmap(blob).catch(() => null);
+      if (l.photo) photoKeys.set(l.photo, String(l.photoKey));
+    }
+    if (!l.photo) l.from = 'canvas';
+  }
+  let next = stack.layers.find((l) => l.id === stack.front);
+  if (quietly && next.from === 'camera') {
+    next = stack.layers.find((l) => l.from !== 'camera') || next;
+    if (next.from === 'camera') next.from = 'canvas';
+  }
+  document.activeElement?.blur();
+  await window.panel.flush();
+  await openSong(false);
+  const line = (l) => { const beats = l.from === 'camera' ? l.sound.cameraScan : l.sound.scan; return beats / 4 * (l.settings.compose?.beats_per_bar || 4); };
+  const came = await ask('REBUILD', '', { front: next.id, layers: stack.layers.map((l) => ({ id: l.id, beats: line(l), settings: l.settings })) }, 'rebuild');
+  deck.letGo();
+  synth?.turn(0, null);
+  const ctx = synth?.ctx;
+  closeCamera();
+  stopCamera();
+  for (const l of [{ synth, fader: front.fader }, ...everyone().filter((x) => x !== front)]) { l.synth?.close(); l.fader?.disconnect(); }
+  synth = null;
+  removed = null;
+  clearTimeout(forgetting);
+  solo = [];
+  layers = stack.layers.map((l) => ({
+    past: [], pasts: new Map(), ...l, settings: came[l.id], shapes: new Map(), now: [], photoObjects: [], solo1: [], asked: 0, head: 0, beats: line(l), synth: null, fader: null, isNew: l.id === next.id,
+  }));
+  front = layers.find((l) => l.id === next.id);
+  song = layers.length > 1 ? { id: 0, level: 1, open: false, wires: '', colors: [], boxes: stack.song.boxes, code: '', live: {}, settings: structuredClone(front.settings), sound: structuredClone(front.sound), shapes: new Map() } : null;
+  toldColors = '';
+  for (const l of layers) if (l !== front && l.from !== 'camera') sendBehind(l);
+  Object.assign(sound, structuredClone(front.sound));
+  ({ settings } = front);
+  if (ctx) wakeAll(ctx);
+  front.synth = synth;
+  window.sheet.swap(front.code);
+  showLayer(front);
+  worker.postMessage({ type: 'peek', at: -1 });
+  if (song) {
+    await songColors();
+    song.wires = (await askSong('PATCH', '/api/settings', { wires: stack.song.wires })).wires;
+    song.code = stack.song.code;
+    await songColors();
+    if (!paused) playLayers();
+  }
+  keepSettings();
+  window.scenes.draw();
+  window.layers?.draw();
+}
+// sendBehind gives the worker what a layer behind plays.
+function sendBehind(l) {
+  let picture = l.photo;
+  if (l.from !== 'photo') {
+    picture = Object.assign(document.createElement('canvas'), { width: Board.WIDTH, height: Board.HEIGHT });
+    board.paint(picture.getContext('2d'), l.drawing);
+  }
+  const { pixels, w, h } = pixelsOf(picture, l.settings.detection.process_width);
+  worker.postMessage({ type: 'picture', layer: l.id, pixels, w, h, drawing: l.from !== 'photo' }, [pixels]);
+}
+// pixelsOf is a picture at the size it's looked at ("Detail" in the panel).
+function pixelsOf(picture, detail) {
+  const scale = Math.min(1, (detail || 1280) / Math.max(picture.width, picture.height));
+  small.width = Math.max(1, Math.round(picture.width * scale));
+  small.height = Math.max(1, Math.round(picture.height * scale));
+  smallCtx.setTransform(1, 0, 0, 1, 0, 0);
+  smallCtx.fillStyle = '#fff'; // behind see-through PNGs
+  smallCtx.fillRect(0, 0, small.width, small.height);
+  smallCtx.drawImage(picture, 0, 0, small.width, small.height);
+  return { pixels: smallCtx.getImageData(0, 0, small.width, small.height).data.buffer, w: small.width, h: small.height };
+}
+// restoreStack brings back the last visit's layers.
+async function restoreStack() {
+  let saved = null;
+  try { saved = JSON.parse(store.get(STACK_KEY)); } catch { /* unreadable: one layer it is */ }
+  try { if (saved) await queue(() => putStack(saved, true)); } catch (err) { console.warn('the layers couldn’t be brought back:', err); }
+  restored = true;
+  // Photos no layer has any more.
+  const used = new Set([...(saved?.layers || []), ...window.scenes.photos()].map((l) => l?.photoKey).filter(Boolean));
+  shelf('readwrite', (s) => { const all = s.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (!used.has(k)) s.delete(k); }; });
 }
 
 // addLayer makes a layer, a copy of the open one, or puts back one that was removed.
@@ -1098,6 +1326,7 @@ async function addLayer(back) {
 const RESERVED = ['any', 'all', 'playhead', 'wave', 'every', 'beat', 'chord', 'echo', 'tempo', 'distance', 'touch', 'master'];
 window.platform.layers = {
   most: MOST_LAYERS,
+  whyNot,
   list: () => layers,
   front: () => front,
   song: () => song,
@@ -1108,11 +1337,9 @@ window.platform.layers = {
     const l = layers.find((x) => x.id === id);
     name = name.trim().replace(/[\s-]+/g, ' ');
     if (!name || name === l.name) return '';
+    const why = whyNot(name, layers.filter((x) => x !== l).map((x) => x.name));
+    if (why) return why;
     const t = token(name);
-    if (!/^[\p{L}\p{N} _]{1,20}$/u.test(name) || !/^[\p{L}\p{N}_]+$/u.test(t) || // some capitals have a small letter in two parts
-      !/\p{L}/u.test(name)) return 'Names are up to 20 letters and numbers, with at least one letter.';
-    if (RESERVED.includes(t) || settings.colors.some((c) => token(c.name) === t)) return `“${name}” means something else in wires.`;
-    if (layers.some((x) => x !== l && (token(x.name) === t || token(x.name).startsWith(`${t}_`) || t.startsWith(`${token(x.name)}_`)))) return 'That’s too close to another layer’s name.';
     const was = token(l.name);
     l.name = name;
     if (song) {
@@ -1701,16 +1928,8 @@ let photoDetail = -1;
 function sendPhoto(isNew = true) {
   boardMoved = false;
   photoDetail = settings.detection.process_width;
-  const most = photoDetail || 1280; // "Detail" in the panel
-  const scale = Math.min(1, most / Math.max(photo.width, photo.height));
-  small.width = Math.max(1, Math.round(photo.width * scale));
-  small.height = Math.max(1, Math.round(photo.height * scale));
-  smallCtx.setTransform(1, 0, 0, 1, 0, 0);
-  smallCtx.fillStyle = '#fff'; // behind see-through PNGs
-  smallCtx.fillRect(0, 0, small.width, small.height);
-  smallCtx.drawImage(photo, 0, 0, small.width, small.height);
-  const pixels = smallCtx.getImageData(0, 0, small.width, small.height).data.buffer;
-  worker.postMessage({ type: 'photo', pixels, w: small.width, h: small.height, drawing: onBoard() }, [pixels]);
+  const { pixels, w, h } = pixelsOf(photo, photoDetail);
+  worker.postMessage({ type: 'photo', pixels, w, h, drawing: onBoard() }, [pixels]);
   if (isNew) worker.postMessage({ type: 'peek', at: -1, isNew });
 }
 
@@ -2621,6 +2840,8 @@ ask('GET', '/api/settings').then(async (s) => {
   while (!window.scenes || !window.sheet || !window.wires || !window.panel) await new Promise((r) => { setTimeout(r, 20); });
   window.panel.use(shown());
   await window.scenes.begin();
+  await restoreStack();
+  window.scenes.resumed();
   await window.scenes.open();
   offerBack();
 }).catch(() => {}); // a crash has said so already

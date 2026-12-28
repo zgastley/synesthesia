@@ -99,7 +99,8 @@ const volume = slider(1, 'Overall volume', (v) => layers.volume(v));
 const arrow = make('i');
 const wired = make('span');
 const title = make('button', { type: 'button', className: 'layer-name', title: 'The whole song: tempo, key, chords, beat, and wires between layers', onclick: async () => { if (!folded && layers.song()?.open) { fold(true); return; } await layers.openSong(true); fold(false); } }, arrow, make('b', { textContent: 'Master' }), song, wired);
-const master = make('div', { className: 'layer master' }, title, play, volume);
+const save = make('button', { type: 'button', className: 'btn save-all', textContent: 'Save all', title: 'Keep every layer as a scene', onclick: () => window.scenes.saveWhole() });
+const master = make('div', { className: 'layer master' }, title, save, play, volume);
 $('wires').querySelector('summary').after(make('p', { id: 'song-about', className: 'muted', textContent: 'Master’s wires hear every layer. Drag from a dot on the left to one on the right: from a layer, or one color in it, to the whole song or to another layer.' }));
 
 // While something here is pressed, or a press ends a rename, the rows stay as
@@ -110,6 +111,7 @@ for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, (
 matchMedia('(min-width: 1000px)').addEventListener('change', () => draw());
 
 function draw() {
+  window.platform.stack.changed();
   const all = layers.list();
   const many = all.length > 1;
   document.body.classList.toggle('layered', many);

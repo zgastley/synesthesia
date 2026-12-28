@@ -484,4 +484,5 @@ body.folded #stage { display: block; position: fixed; top: 0; left: -200vw; widt
   .layer.open .layer-name canvas { display: none; } /* it's right below, and the name needs the room */
   body.folded #layers-above { grid-column: 1 / -1; }
   .layer-name span { display: none; }
+  .save-all { display: none; } /* it's with the scenes */
 }

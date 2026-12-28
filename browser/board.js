@@ -136,17 +136,16 @@ class Board {
     return p;
   }
 
-  paint() {
-    const g = this.canvas.getContext('2d');
+  paint(g = this.canvas.getContext('2d'), shapes = this.shapes) {
     g.fillStyle = Board.BACKGROUND;
     g.fillRect(0, 0, Board.WIDTH, Board.HEIGHT);
-    for (const s of this.shapes) {
+    for (const s of shapes) {
       g.fillStyle = Board.PAINTS[s.color];
       g.fill(this.path(s));
     }
   }
 
-  keep() { try { localStorage.setItem(Board.KEY, JSON.stringify(this.shapes)); } catch { window.platform?.notKept(); } }
+  keep() { window.platform?.stack?.changed(); try { localStorage.setItem(Board.KEY, JSON.stringify(this.shapes)); } catch { window.platform?.notKept(); } }
 
   // remember saves the shapes as they are, for undo. Call it before a change.
   remember() {

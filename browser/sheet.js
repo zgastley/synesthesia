@@ -107,7 +107,8 @@ const PART_LINES = { // what each part uses
 const TIMING = { free: 'right away', grid: 'on the grid' };
 const menu = (e) => Object.fromEntries([...e.options].map((o) => [o.value, o.value === '0' ? 'none' : o.textContent]));
 
-// sections lists every line, in order. Colors are the player's own.
+// sections lists every line, in order. Colors are the player's own. Master has
+// what the whole song shares.
 function sections(s) {
   const set = (path, kind) => at(['settings', ...path.split('.')], kind);
   const colors = s.settings.colors.map((c, i) => [token(c.name), c.name, ['settings', 'colors', i]]);
@@ -201,8 +202,7 @@ function sections(s) {
       ])),
     },
   };
-  if (!platform.layers.song()?.open) return all;
-  // Master has what the whole song shares.
+  if (!s.master) return all;
   const music = Object.fromEntries(['tempo', 'key', 'scale', 'chords', 'chords_on', 'bars_per_chord', 'beats_per_bar'].map((k) => [k, all.music[k]]));
   return { wires: {}, music, beat: all.beat, patch: all.patch };
 }
@@ -388,6 +388,86 @@ function rewrite(source, s, base = null) {
   return base ? out.join('\n').replace(/\n+$/, source.match(/\n*$/)[0]) : out.join('\n').trimEnd();
 }
 
+// ---- every layer ----
+// With more than one layer, a file holds a text for each, under a line with its
+// name: [[Layer 2]] camera, muted, level 80%
+
+const LAYER = /^\s*\[\[\s*(.+?)\s*\]\]\s*(.*)$/;
+const isWhole = (t) => t.split('\n').some((l) => LAYER.test(l));
+const WHOLE_INTRO = ['# Every layer. Open or paste all of this under Code to get them back.', ''];
+function writeAll() {
+  const { layers, song } = platform.stack.now();
+  const its = (t, l) => { const s = platform.everything(l); return (t.trim() ? rewrite(t, s) : write(s)).split('\n').filter((x) => !INTRO.includes(x)).join('\n').trim(); };
+  return [...WHOLE_INTRO, '[[Master]]', '', its(song.code, song), ...layers.flatMap((l) => ['', '',
+    `[[${l.name}]] ${[l.from, l.muted && 'muted', l.solo && 'solo', l.level !== 1 && `level ${percent.show(l.level)}`].filter(Boolean).join(', ')}`, '', its(l.code, l)])].join('\n');
+}
+// readAll makes a file's text into layers, or says what's wrong with it.
+async function readAll(source) {
+  const blocks = [];
+  const wrong = [];
+  source.split('\n').forEach((line, i) => {
+    const m = line.match(LAYER);
+    if (m) blocks.push({ name: m[1], what: m[2].replace(/#.*$/, ''), at: i + 1, lines: [] });
+    else if (blocks.length) blocks.at(-1).lines.push(line);
+    else if (bare(line)) wrong.push({ line: i + 1, text: 'This is above the first [[layer]], so it’s in none of them.' });
+  });
+  const isMaster = (b) => plain(b.name) === 'master';
+  const layers = blocks.filter((b) => !isMaster(b));
+  if (!layers.length) wrong.push({ line: blocks[0].at, text: 'There’s no layer here, only Master.' });
+  if (layers.length > platform.layers.most) wrong.push({ line: layers[platform.layers.most].at, text: `There can be up to ${platform.layers.most} layers.` });
+  if (blocks.filter(isMaster).length > 1) wrong.push({ line: blocks.filter(isMaster)[1].at, text: 'There are two Masters.' });
+  const fresh = await window.scenes.fresh();
+  const colors = platform.state().settings.colors;
+  const check = async (b, base, names, song) => {
+    const text = b.lines.join('\n');
+    const got = parse(text, base);
+    got.errors = got.errors.map((e) => ({ line: e.line + b.at, text: e.text }));
+    const s = structuredClone(got.base || base);
+    for (const v of got.values.values()) if (v.value !== undefined) v.entry.set(s, v.value);
+    if (got.shapes) s.shapes = got.shapes.map(({ line, ...shape }) => shape);
+    const { errors: bad } = await platform.api('POST', '/api/wires', { code: got.wires || '', names: names || s.settings.colors.map((c) => c.name), song });
+    got.errors.push(...bad.map((e) => ({ line: (e.line || 0) + got.wiresAt + b.at, text: e.text })));
+    s.settings.wires = got.wires || '';
+    const chords = got.values.get('chords');
+    if (chords?.value) {
+      const { error } = await platform.api('POST', '/api/chords', { progression: chords.value });
+      if (error) got.errors.push({ line: chords.line + b.at, text: `${error[0].toUpperCase()}${error.slice(1)}.` });
+    }
+    wrong.push(...got.errors);
+    return { s, code: text.trim() };
+  };
+  const blank = () => ({ settings: { ...structuredClone(fresh), colors: structuredClone(colors), wires: '' }, ...platform.stack.freshSound(), scan: '16', cameraScan: '0', shapes: [], master: false });
+  const out = [];
+  for (const b of layers) {
+    const { s, code: text } = await check(b, blank());
+    const { settings, shapes, master, ...sound } = s;
+    const l = { name: b.name.replace(/[\s-]+/g, ' '), from: 'canvas', level: 1, muted: false, solo: false, settings, sound: { ...sound, scan: Number(sound.scan), cameraScan: Number(sound.cameraScan) }, drawing: shapes, code: text };
+    const why = platform.layers.whyNot(l.name, out.map((x) => x.name));
+    if (why) wrong.push({ line: b.at, text: why });
+    for (const w of b.what.split(',').map(plain).filter(Boolean)) {
+      const level = w.startsWith('level ') ? percent.read(w.slice(6)) : undefined;
+      if (['canvas', 'camera', 'photo'].includes(w)) l.from = w;
+      else if (w === 'muted' || w === 'solo') l[w] = true;
+      else if (level >= 0 && level <= 1) l.level = level;
+      else wrong.push({ line: b.at, text: `“${w}” isn’t something a layer can be. It can be canvas, camera, muted, solo, or level 80%.` });
+    }
+    out.push(l);
+  }
+  const song = { wires: '', boxes: {}, code: '' };
+  const m = blocks.find(isMaster);
+  if (m && out.length) {
+    const names = out.flatMap((l) => [l.name, ...l.settings.colors.map((c) => `${l.name}_${c.name}`)]);
+    const { s, code: text } = await check(m, { ...blank(), master: true }, names, true);
+    Object.assign(song, { wires: s.settings.wires, boxes: s.boxes, code: text });
+    for (const l of out) {
+      for (const k of ['tempo', 'harmony', 'compose', 'beat']) l.settings[k] = structuredClone(s.settings[k]);
+      l.sound.kit = s.kit;
+    }
+  }
+  if (out.length === 1 && song.wires) wrong.push({ line: m.at, text: 'Master’s wires need more than one layer.' });
+  return { stack: { front: 1, layers: out, song }, errors: wrong.sort((a, b) => a.line - b.line) };
+}
+
 // ---- the page ----
 
 const box = $('wires-code');
@@ -410,6 +490,7 @@ const editing = () => document.activeElement === box;
 // player is writing stays as it is.
 function sync() {
   if (!ready() || typed || applying) return code;
+  if (isWhole(code)) return code; // it's being written, or has a mistake
   const s = now();
   if (base && before && JSON.stringify(s) !== JSON.stringify(base)) before = null; // Undo would take this along
   code = rewrite(code, s, base && (editing() || errors.length) ? base : null);
@@ -424,6 +505,18 @@ async function run(source) {
   const mine = ++turn;
   typed = false;
   notes = [];
+  if (isWhole(source)) {
+    code = source;
+    base = null;
+    errors = source.length > LONGEST * 8 ? [{ line: 0, text: 'That’s too long to be one of these.' }] : [];
+    if (errors.length) return show();
+    const got = await readAll(source);
+    if (mine !== turn) return undefined;
+    errors = got.errors;
+    if (errors.length) return show();
+    await window.scenes.putLayers(got.stack, '', true, true);
+    return show();
+  }
   const seen = now();
   if (base) next = rewrite(next, seen, base); // the page may have changed since
   base = seen;
@@ -499,6 +592,15 @@ window.sheet = {
   known: () => sections(now()),
   // flush plays what's been typed without waiting for a pause.
   flush() { if (typed) play(); return running; },
+  // all is every layer as one text, if there's more than one.
+  all: () => (platform.layers.list().length > 1 ? writeAll() : ''),
+  text: () => (isWhole(code) ? '' : code),
+  // noted is a layer's text (or Master's), if the player has written notes in it.
+  noted(t, l) {
+    if (!t?.trim()) return '';
+    const s = platform.everything(l);
+    try { const is = rewrite(t, s); return is === write(s) ? '' : is; } catch { return ''; }
+  },
   // swap puts another layer's text here, or Master's, and returns what was, to
   // give back later. Text with a mistake in it stays as it was written.
   swap(next = '') {
@@ -512,7 +614,7 @@ window.sheet = {
   },
   // What the Code view shows: the text, the line its wires start on, and
   // what's wrong with it.
-  view() { const t = sync(); return { text: t, first: parse(t, now()).wiresAt, errors, notes, undo: !!before }; },
+  view() { const t = sync(); if (isWhole(t)) return { text: t, first: 0, errors, notes, undo: false }; return { text: t, first: parse(t, now()).wiresAt, errors, notes, undo: !!before }; },
   typed(next) {
     code = next;
     typed = true;
@@ -521,6 +623,8 @@ window.sheet = {
   },
   // Something on the page changed.
   refresh() {
+    const about = platform.layers.list().length > 1 ? `${platform.layers.song().open ? 'Master' : platform.layers.front().name}, as text you can edit. Copy and Save take every layer.` : 'Everything on the page, as text you can edit, copy or send.';
+    if ($('code-about').textContent !== about) $('code-about').textContent = about;
     if (drawing || $('code-card').hidden) return;
     drawing = requestAnimationFrame(() => { drawing = 0; window.wires.draw(); });
   },
@@ -555,6 +659,7 @@ window.sheet = {
   notes() {
     if (!ready()) return '';
     if (platform.layers.song()?.open) return kept;
+    if (isWhole(code)) return kept;
     const t = code ? sync() : '';
     if (!typed && !errors.length) {
       kept = t.trim() && t !== write(now()) ? t : '';
@@ -581,10 +686,11 @@ window.sheet = {
 // A button at the top of the page opens it, above everything it describes.
 {
   const card = Object.assign(document.createElement('section'), { id: 'code-card', className: 'card', hidden: true });
+  const about = Object.assign(document.createElement('span'), { id: 'code-about', className: 'muted' });
   const bar = Object.assign(document.createElement('div'), { className: 'code-bar' });
   const undo = Object.assign(document.createElement('button'), { type: 'button', id: 'code-undo', className: 'btn', textContent: 'Undo', hidden: true, onclick: () => window.sheet.undo() });
   const close = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Close', onclick: () => { window.sheet.show(false); $('code-open').focus(); } });
-  bar.append(Object.assign(document.createElement('h2'), { textContent: 'Code' }), Object.assign(document.createElement('span'), { className: 'muted', textContent: 'Everything on the page, as text you can edit, copy or send.' }), undo, close);
+  bar.append(Object.assign(document.createElement('h2'), { textContent: 'Code' }), about, undo, close);
   card.append(bar, $('wires-coder'));
   $('scene-card').before(card);
   $('wires-coder').hidden = false;
@@ -609,8 +715,8 @@ file.onchange = async () => {
   const f = file.files[0];
   file.value = '';
   if (!f) return;
-  const t = f.size > LONGEST * 4 ? '' : (await f.text()).replace(/\r\n?/g, '\n');
-  if (!t.trim() || t.length > LONGEST) { notes = [{ line: 0, text: `“${f.name}” isn’t a file saved from here.` }]; window.wires.draw(); return; }
+  const t = f.size > LONGEST * 16 ? '' : (await f.text()).replace(/\r\n?/g, '\n');
+  if (!t.trim() || t.length > LONGEST * (isWhole(t) ? 8 : 1)) { notes = [{ line: 0, text: `“${f.name}” isn’t a file saved from here.` }]; window.wires.draw(); return; }
   before = null;
   sync();
   await run(t);
@@ -618,7 +724,7 @@ file.onchange = async () => {
 $('wires-copy').textContent = 'Copy it all';
 $('wires-copy').after(' ', button('Save as a file', 'Everything here, as a text file', () => {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([`${sync()}\n`], { type: 'text/plain' }));
+  link.href = URL.createObjectURL(new Blob([`${window.sheet.all() || sync()}\n`], { type: 'text/plain' }));
   link.download = 'synesthesia.txt';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);

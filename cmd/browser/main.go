@@ -29,6 +29,8 @@
 //	chroma.play(on, beat, beats)      start or stop the layers behind, from beat of a line that takes beats
 //	chroma.step(id)                   play what a layer behind has just crossed
 //	chroma.drop(id)                   remove a layer
+//	chroma.rebuild(json)              put other layers in place of all there are
+//	chroma.picture(id, rgba, w, h, drawing)  chroma.photo for a layer behind
 //	chroma.song(method, path, body)   chroma.api for the whole song: its wires read and change any layer
 //
 // MIDI arrives at the global function onMidi(port, status, data1, data2, object, layer).
@@ -379,13 +381,19 @@ func (a *app) api(method, path, body string) reply {
 		return reply{Body: map[string]any{"engine": a.eng.Status(), "recording": ""}}
 	case "POST /api/wires":
 		var req struct {
-			Code string `json:"code"`
+			Code  string   `json:"code"`
+			Names []string `json:"names"` // the colors there will be, if not this layer's
+			Song  bool     `json:"song"`  // it's for Master
 		}
 		if err := json.Unmarshal([]byte(body), &req); err != nil {
 			return reply{Error: err.Error()}
 		}
-		c := wires.NewCheck(req.Code, a.store.Get().ColorNames())
-		if a.eng.Follows {
+		names := a.store.Get().ColorNames()
+		if req.Names != nil {
+			names = req.Names
+		}
+		c := wires.NewCheck(req.Code, names)
+		if a.eng.Follows && !req.Song {
 			c = withoutSong(c)
 		}
 		return reply{Body: c}
@@ -502,6 +510,17 @@ func main() {
 				return all.step(l)
 			}
 			return ""
+		}),
+		"rebuild": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			next, r := all.rebuild(a, v[0].String())
+			a = next
+			return toJSON(r)
+		}),
+		"picture": js.FuncOf(func(_ js.Value, v []js.Value) any { // chroma.photo for a layer behind
+			if l := all.get(v[0].Int()); l != nil && l != all.song {
+				l.loadPhoto(v[1], v[2].Int(), v[3].Int(), v[4].Truthy())
+			}
+			return nil
 		}),
 		"drop": js.FuncOf(func(_ js.Value, v []js.Value) any {
 			if l := all.get(v[0].Int()); l != nil && l != a && l != all.song {
