@@ -517,7 +517,7 @@ const patch = window.makePatch($('wires-patch'), {
   source, outText, token, sentence, isMoment, isHit, isPair, steps, pretty, waves: WAVES, every: EVERY, isTimed, waveText,
   square: colorSquare,
   label: (key) => [...READS, ...HITS, ...CHANGES].find(([k]) => k === key)[1].replace(/^Beat: ./, (m) => m.at(-1).toUpperCase()),
-  scene: () => ({ colors: settings.colors, seen: inView(), photo: onPhoto(), line: hasLine() }),
+  scene: () => ({ colors: settings.colors, seen: inView(), photo: onPhoto(), line: hasLine(), song: !!window.platform?.layers?.song()?.open }),
   beatOff: () => settings.beat.style === 'off',
   waiting: (w) => (idle(w) ? 'Waiting for a line. Turn on Line under the picture' : waitingFor(w)),
   editing: () => editing,

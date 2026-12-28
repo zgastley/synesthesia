@@ -112,7 +112,7 @@ function sections(s) {
   const set = (path, kind) => at(['settings', ...path.split('.')], kind);
   const colors = s.settings.colors.map((c, i) => [token(c.name), c.name, ['settings', 'colors', i]]);
   const kindOf = { octave: whole, timing: choice(TIMING), grid_div: whole, repeat_beats: number, note_length_ms: whole, notes: whole, level: percent, smooth: yes, sevenths: yes, swing: number, drum_notes: numbers(127, 127, 127) };
-  return {
+  const all = {
     wires: {},
     music: {
       tempo: set('tempo.bpm', { ...number, takes: 'a number, from 20 to 300' }),
@@ -201,6 +201,10 @@ function sections(s) {
       ])),
     },
   };
+  if (!platform.layers.song()?.open) return all;
+  // Master has what the whole song shares.
+  const music = Object.fromEntries(['tempo', 'key', 'scale', 'chords', 'chords_on', 'bars_per_chord', 'beats_per_bar'].map((k) => [k, all.music[k]]));
+  return { wires: {}, music, beat: all.beat, patch: all.patch };
 }
 const ABOUT = {
   patch: '# where you put the boxes in the Patch view',
@@ -491,6 +495,17 @@ window.sheet = {
   HEAD,
   noteAt,
   known: () => sections(now()),
+  // swap puts another layer's text here, or Master's, and returns what was.
+  swap(next = '') {
+    clearTimeout(typing);
+    turn++;
+    const was = code;
+    code = next;
+    errors = notes = [];
+    typed = false;
+    before = base = null;
+    return was;
+  },
   // What the Code view shows: the text, the line its wires start on, and
   // what's wrong with it.
   view() { const t = sync(); return { text: t, first: parse(t, now()).wiresAt, errors, notes, undo: !!before }; },
@@ -535,6 +550,7 @@ window.sheet = {
   // The player's notes, as the whole text they're in; '' if there are none.
   notes() {
     if (!ready()) return '';
+    if (platform.layers.song()?.open) return kept;
     const t = code ? sync() : '';
     if (!typed && !errors.length) {
       kept = t.trim() && t !== write(now()) ? t : '';

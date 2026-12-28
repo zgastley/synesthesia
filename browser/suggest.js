@@ -20,8 +20,8 @@ const TIMED = ['wave', 'every'];
 // Colors in the picture first, then the rest that are on.
 const colors = () => {
   const seen = platform.inView();
-  const on = platform.state().settings.colors.filter((c) => c.enabled).map((c) => c.name);
-  return [...new Set([...seen, ...on])].map((c) => ({ text: token(c), about: seen.includes(c) ? 'in the picture' : '' }));
+  const on = platform.shown().colors.filter((c) => c.enabled).map((c) => c.name);
+  return [...new Set([...seen, ...on])].map((c) => ({ text: token(c), about: seen.includes(c) && !platform.layers.song()?.open ? 'in the picture' : '' }));
 };
 const inputs = (who) => (who === 'playhead' ? ['across', 'speed'].map((i) => ({ text: i, about: about(READS, `${i}/playhead`) }))
   : [...READS, ...HITS].filter(([i]) => !i.includes('/') && !PAIRS.includes(i) && !TIMED.includes(i)).map(([text, , what]) => ({ text, about: what })));

@@ -66,6 +66,12 @@ const (
 // Steps reports whether an output happens each time, instead of having a level.
 func Steps(out string) bool { return out == NextChord || out == BeatFill }
 
+// OfSong reports whether an output changes the whole song rather than what one
+// picture plays.
+func OfSong(out string) bool {
+	return out == Tempo || out == NextChord || slices.Contains(beatOuts, out)
+}
+
 // Glides reports whether an output moves gradually to a new level. That's for
 // what you hear as an amount: loudness, brightness, bend, echo and tempo. The
 // rest are choices, where what's in between is just wrong for a moment: which

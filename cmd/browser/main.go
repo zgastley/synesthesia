@@ -10,6 +10,7 @@
 //
 //	chroma.start(settings, v1Colors)  begin; settings is a saved settings file or ""
 //	chroma.frame(rgba, w, h, from, to, speed, paused)  play a camera picture, or what a line crossed; returns what's in view
+//	chroma.behind(id, rgba, w, h)     play a camera picture for a layer that isn't in front
 //	chroma.photo(rgba, w, h, drawing) look at a photo or drawing, to play with scan
 //	chroma.scan(from, to, speed, paused)  play the part of the photo a playhead just crossed
 //	                                  (0..1 across it, at speed photos per second;
@@ -27,6 +28,7 @@
 //	chroma.play(on, beat, beats)      start or stop the layers behind, from beat of a line that takes beats
 //	chroma.step(id)                   play what a layer behind has just crossed
 //	chroma.drop(id)                   remove a layer
+//	chroma.song(method, path, body)   chroma.api for the whole song: its wires read and change any layer
 //
 // MIDI arrives at the global function onMidi(port, status, data1, data2, object, layer).
 package main
@@ -49,11 +51,13 @@ import (
 )
 
 type app struct {
-	id     int
-	beats  float64       // how long its line takes, while it's behind
-	head   float64       // where its line was
-	camera bool          // it plays the camera, not a photo
-	done   chan struct{} // closed when it's removed
+	id      int
+	beats   float64       // how long its line takes, while it's behind
+	head    float64       // where its line was
+	camera  bool          // it plays the camera, not a photo
+	cameraW int           // how wide the camera's pictures are
+	framed  time.Time     // when it last had one while not in front
+	done    chan struct{} // closed when it's removed
 
 	shown map[uint64]*scene.Shape // outlines the page has, by object
 	store *settings.Store
@@ -255,7 +259,7 @@ func (a *app) scan(from, to, speed float64) string {
 // frame plays one camera picture, or the part of it a line crossing it has
 // just passed (from < 0 = no line), and reports what's in view.
 func (a *app) frame(px js.Value, w, h int, from, to, speed float64) string {
-	a.camera = true
+	a.camera, a.cameraW = true, w
 	a.take(px, w, h)
 	start := time.Now()
 	a.det.Still = false
@@ -379,7 +383,11 @@ func (a *app) api(method, path, body string) reply {
 		if err := json.Unmarshal([]byte(body), &req); err != nil {
 			return reply{Error: err.Error()}
 		}
-		return reply{Body: wires.NewCheck(req.Code, a.store.Get().ColorNames())}
+		c := wires.NewCheck(req.Code, a.store.Get().ColorNames())
+		if a.eng.Follows {
+			c = withoutSong(c)
+		}
+		return reply{Body: c}
 	case "POST /api/chords": // can these be read?
 		var req struct {
 			Progression string `json:"progression"`
@@ -436,6 +444,12 @@ func main() {
 			a.eng.Paused = v[6].Truthy()
 			return a.frame(v[0], v[1].Int(), v[2].Int(), v[3].Float(), v[4].Float(), v[5].Float())
 		}),
+		"behind": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if l := all.get(v[0].Int()); l != nil && l != a && l != all.song && all.playing {
+				return all.frame(l, v[1], v[2].Int(), v[3].Int())
+			}
+			return ""
+		}),
 		"photo": js.FuncOf(func(_ js.Value, v []js.Value) any {
 			a.loadPhoto(v[0], v[1].Int(), v[2].Int(), v[3].Truthy())
 			return nil
@@ -452,12 +466,19 @@ func main() {
 			}
 			return toJSON(r)
 		}),
+		"song": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			if all.song == nil {
+				return toJSON(reply{Error: "there's one layer"})
+			}
+			return toJSON(all.song.api(v[0].String(), v[1].String(), v[2].String()))
+		}),
 		"cameraNote": js.FuncOf(func(_ js.Value, v []js.Value) any { a.eng.SetCameraNote(v[0].String()); return nil }),
 		"add":        js.FuncOf(func(_ js.Value, v []js.Value) any { all.add(v[0].Int(), a); return nil }),
 		"front": js.FuncOf(func(_ js.Value, v []js.Value) any {
-			if next := all.get(v[0].Int()); next != nil {
+			if next := all.get(v[0].Int()); next != nil && next != all.song {
 				a.beats = v[1].Float()
 				a.head = all.at(a, time.Now())
+				a.framed = time.Now() // its notes last until its next picture
 				a = next
 			}
 			return nil
@@ -468,12 +489,15 @@ func main() {
 		}),
 		"step": js.FuncOf(func(_ js.Value, v []js.Value) any {
 			if l := all.get(v[0].Int()); l != nil && l != a && all.playing {
+				if l == all.song {
+					return all.conduct(a)
+				}
 				return all.step(l)
 			}
 			return ""
 		}),
 		"drop": js.FuncOf(func(_ js.Value, v []js.Value) any {
-			if l := all.get(v[0].Int()); l != nil && l != a {
+			if l := all.get(v[0].Int()); l != nil && l != a && l != all.song {
 				all.drop(l)
 			}
 			return nil

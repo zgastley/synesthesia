@@ -70,6 +70,50 @@ type Controls struct {
 	Readings  []Reading
 }
 
+// Under is these controls with another set's, for the whole song, on top.
+// Loudness multiplies, so both have a say; for the rest the song's wins.
+func (c Controls) Under(song Controls) Controls {
+	if song.Echo != nil {
+		c.Echo = song.Echo
+	}
+	if song.Chords {
+		c.Chords, c.ChordStep = true, song.ChordStep
+	}
+	if len(song.Colors) == 0 {
+		return c
+	}
+	colors := maps.Clone(c.Colors)
+	if colors == nil {
+		colors = map[string]Levels{}
+	}
+	for name, l := range song.Colors {
+		colors[name] = colors[name].Under(l)
+	}
+	c.Colors = colors
+	return c
+}
+
+// Under is Controls.Under for one color.
+func (l Levels) Under(song Levels) Levels {
+	if song.Pitch != nil {
+		l.Pitch = song.Pitch
+	}
+	if song.Brightness != nil {
+		l.Brightness = song.Brightness
+	}
+	if song.Bend != nil {
+		l.Bend = song.Bend
+	}
+	if song.Loudness != nil {
+		v := *song.Loudness
+		if l.Loudness != nil {
+			v *= *l.Loudness
+		}
+		l.Loudness = &v
+	}
+	return l
+}
+
 // Rig runs a set of wires. Not safe for concurrent use.
 type Rig struct {
 	Playhead *Playhead // crossing a photo; nil without one

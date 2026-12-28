@@ -82,16 +82,23 @@ try{
  let p=await dot('in','green.height',1),q=await dot('out','all.brightness',1);await go(p,q,700,false);q=await dot('out','all.loudness');ok('resting opens a name',!!q);await shot('p4');
  if(q){await mouse('mouseMoved',...q);await sleep(60);await mouse('mouseReleased',...q);await sleep(500)}ok('drops on that socket',/green\.height -> all\.loudness 0\.2\.\.1$/.test(await wires()),await wires());
  // move an end, mix, remove
- await go(await dot('out','echo'),await dot('out','tempo'));ok('end moves',/blue\.height -> tempo/.test(await wires())&&!/echo/.test(await wires()),await wires());
+ const onCable=(line,f,seg=0)=>ev(`(()=>{const c=document.querySelectorAll('.cable[data-line="${line}"] .base')[${seg}],o=document.querySelector('.patch-bay').getBoundingClientRect(),p=c.getPointAtLength(c.getTotalLength()*${f});return [o.x+p.x,o.y+p.y]})()`);
+ await go(await onCable(2,.85),await dot('out','tempo'));ok('end moves',/blue\.height -> tempo/.test(await wires())&&!/echo/.test(await wires()),await wires());
  const mid=await ev(`(()=>{const c=document.querySelector('.cable[data-line="2"] .base'),o=document.querySelector('.patch-bay').getBoundingClientRect(),p=c.getPointAtLength(c.getTotalLength()*.7);return [o.x+p.x,o.y+p.y]})()`);
  await go(await dot('in','wave(8)',1),mid);ok('drop on a cable mixes',/blue\.height \+ wave\(8\) -> tempo/.test(await wires()),await wires());await shot('p5');
- const n=(await wires()).split('\n').length;const t=await dot('out','tempo');await go(t,[t[0]-60,t[1]+8]);ok('pull off removes',(await wires()).split('\n').length===n-1&&!/tempo/.test(await wires()),await wires());
+ const n=(await wires()).split('\n').length;const t=await onCable(2,.6,2);await go(t,[t[0]-60,t[1]+8]);ok('pull off removes',(await wires()).split('\n').length===n-1&&!/tempo/.test(await wires()),await wires());
  await ev(`document.getElementById('wires-undo').click()`);await sleep(500);ok('undo brings it back',/tempo/.test(await wires()),await wires());
  // click click, escape, backwards
  await click(...await dot('in','orange.height',1));await sleep(100);await click(...await dot('out','chord.next'));await sleep(500);ok('click then click',/orange\.height -> chord\.next/.test(await wires()),await wires());
  let was=await wires();await click(...await dot('in','red.height',1));await key('Escape','Escape',27);await click(...await dot('out','echo'));await key('Escape','Escape',27);ok('escape cancels',(await wires())===was,await wires());
  await go(await dot('out','echo'),await dot('in','any.height',1));ok('backwards works',/any\.height -> echo/.test(await wires()),await wires());
  await go(await dot('in','any.height',1),await dot('out','echo'));ok('no doubles',(await wires()).match(/any\.height -> echo/g).length===1);
+ // several from one dot, and into one
+ await go(await dot('in','any.height'),await dot('out','tempo'));let w=await wires();ok('a second wire from a used dot',/any\.height -> echo/.test(w)&&/any\.height -> tempo/.test(w),w);
+ await go(await dot('in','any.height'),await dot('out','beat.busy',1));w=await wires();ok('and a third',/any\.height -> echo/.test(w)&&/any\.height -> tempo/.test(w)&&/any\.height -> beat\.busy/.test(w),w);
+ await go(await dot('out','echo'),await dot('in','green.height',1));w=await wires();ok('two into one dot',/any\.height -> echo/.test(w)&&/green\.height -> echo/.test(w),w);
+ await go(await dot('in','red.height',1),await dot('out','blue.brightness',1));w=await wires();ok('box to box again takes the next free sound',(w.match(/red\.height -> blue\./g)||[]).length===2&&/red\.height -> blue\.loudness/.test(w),w);
+ const kept=await wires();const u=await dot('in','any.height');await go(u,[u[0]+60,u[1]-6]);ok('letting go of a new one leaves the rest',(await wires())===kept,await wires());
  await ev(`document.querySelector('[data-node="in red"] .name').click()`);await sleep(200);ok('name opens',await ev(`document.querySelectorAll('.patch-side.in .node.open .sock').length>=6`));await shot('p6');
  await ev(`document.querySelector('.cable[data-line="1"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);await sleep(200);ok('cable opens editor',await ev(`document.querySelector('#wires-list li')?.dataset.line==='1'`));
  ok('fits',await ev(`document.documentElement.scrollWidth<=innerWidth`));

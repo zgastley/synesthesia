@@ -6,24 +6,33 @@
 package main
 
 import (
+	"fmt"
+	"image"
 	"math"
 	"slices"
+	"syscall/js"
 	"time"
 
 	"github.com/zgastley/synesthesia/instrument/engine"
 	"github.com/zgastley/synesthesia/instrument/scene"
 	"github.com/zgastley/synesthesia/instrument/settings"
+	"github.com/zgastley/synesthesia/instrument/track"
+	"github.com/zgastley/synesthesia/instrument/wires"
 )
 
-// layers is everything playing at once, on one clock. The first in the list
-// leads: it sets the tempo and plays the beat.
+// layers is everything playing at once, on one clock. With more than one, song
+// leads them: it sets the tempo, plays the beat, and has wires of its own.
 type layers struct {
 	list    []*app
+	song    *app // nil with one layer
 	playing bool
 	held    float64 // the beat they were stopped at; below 0 if they haven't been
 }
 
 func (ls *layers) get(id int) *app {
+	if id == 0 {
+		return ls.song
+	}
 	if i := slices.IndexFunc(ls.list, func(a *app) bool { return a.id == id }); i >= 0 {
 		return ls.list[i]
 	}
@@ -40,20 +49,44 @@ func (ls *layers) add(id int, from *app) {
 	a.eng.Clock, a.eng.Follows, a.eng.Drawing = from.eng.Clock, true, from.eng.Drawing
 	a.tick()
 	ls.list = append(ls.list, a)
+	if ls.song != nil {
+		return
+	}
+	s := from.store.Get().Clone()
+	s.Wires = ""
+	ls.song = &app{store: settings.NewStore(s, ""), fresh: from.fresh}
+	ls.song.eng = engine.New(ls.song.store, midiOut{0})
+	ls.song.eng.Clock = from.eng.Clock
+	ls.song.tick()
+	from.eng.Follows = true
+	from.eng.Reset() // its beat stops
 }
 
 func (ls *layers) drop(a *app) {
 	a.eng.Reset()
 	close(a.done)
 	ls.list = slices.DeleteFunc(ls.list, func(x *app) bool { return x == a })
-	ls.list[0].eng.Follows = false
+	if len(ls.list) > 1 {
+		return
+	}
+	ls.song.eng.Reset()
+	close(ls.song.done)
+	ls.song, ls.playing, ls.held = nil, false, -1
+	ls.list[0].eng.Follows, ls.list[0].eng.Song = false, wires.Controls{}
+}
+
+func (ls *layers) everyone() []*app {
+	if ls.song == nil {
+		return ls.list
+	}
+	return append([]*app{ls.song}, ls.list...)
 }
 
 // share gives every layer what the whole song has in common, from the one it
 // was changed on.
 func (ls *layers) share(from *app) {
 	s := from.store.Get()
-	for _, a := range ls.list {
+	for _, a := range ls.everyone() {
 		if a != from {
 			a.store.Update(func(to *settings.Settings) {
 				c := s.Clone()
@@ -77,7 +110,7 @@ func (ls *layers) play(front *app, on bool, beat, beats float64) {
 			ls.held = 0
 		}
 		ls.playing = false
-		for _, a := range ls.list {
+		for _, a := range ls.everyone() {
 			if a != front {
 				a.eng.Reset()
 			}
@@ -112,18 +145,105 @@ func (ls *layers) at(a *app, now time.Time) float64 {
 func (ls *layers) step(a *app) string {
 	now := time.Now()
 	a.eng.Paused = false
-	if a.camera || a.photoW == 0 { // no picture, but it may be the one that plays the beat
+	if a.camera && now.Sub(a.framed) < time.Second {
+		return "" // it plays as its pictures come: see frame
+	}
+	if a.camera || a.photoW == 0 { // no picture
 		a.eng.Steady, a.eng.Live, a.eng.Playhead = true, false, nil
 		a.eng.Process(scene.Frame{Width: 16, Height: 9, Time: now}, now)
 		return ""
 	}
+	return a.scan(ls.crossed(a, now))
+}
+
+// crossed is what a layer's line has passed since the last time, and how fast
+// it goes; from is below 0 without a line.
+func (ls *layers) crossed(a *app, now time.Time) (from, to, speed float64) {
 	if a.beats <= 0 {
-		return a.scan(-1, -1, 0)
+		return -1, -1, 0
 	}
-	from, to := a.head, ls.at(a, now)
+	from, to = a.head, ls.at(a, now)
 	a.head = to
 	if math.Abs(to-from) > 0.5 { // round the edge: only the side it landed on
 		from = to
 	}
-	return a.scan(from, to, a.eng.Clock.BPM()/60/a.beats)
+	return from, to, a.eng.Clock.BPM() / 60 / a.beats
+}
+
+// frame plays a camera picture for a layer that isn't in front.
+func (ls *layers) frame(a *app, px js.Value, w, h int) string {
+	now := time.Now()
+	a.framed, a.eng.Paused = now, false
+	from, to, speed := ls.crossed(a, now)
+	return a.frame(px, w, h, from, to, speed)
+}
+
+// conduct runs the song: its wires see every layer's objects. Its colors are
+// the layers' own, each with a port that says whose: "2/Red", or "2/" for all
+// of layer 2.
+func (ls *layers) conduct(front *app) string {
+	now := time.Now()
+	names := map[string]string{}
+	for _, c := range ls.song.store.Get().Colors {
+		names[c.Port] = c.Name
+	}
+	var objects []track.Object
+	for _, l := range ls.list {
+		var biggest *track.Object
+		w := float64(l.photoW)
+		if l.camera {
+			w = float64(l.cameraW)
+		}
+		for _, o := range l.eng.Objects() {
+			o.ID += uint64(l.id) << 32
+			o.Rect = scaled(o.Rect, 1000/max(w, 1))
+			if biggest == nil || o.Area > biggest.Area {
+				biggest = &o
+			}
+			if name, ok := names[fmt.Sprintf("%d/%s", l.id, o.Color)]; ok {
+				o.Color = name
+				objects = append(objects, o)
+			}
+		}
+		if name, ok := names[fmt.Sprintf("%d/", l.id)]; ok && biggest != nil {
+			o := *biggest
+			o.ID, o.Color = o.ID+1<<60, name
+			objects = append(objects, o)
+		}
+	}
+	e := ls.song.eng
+	e.Paused, e.Playhead = false, front.eng.Playhead
+	wired := e.Conduct(now, objects)
+	for _, l := range ls.list {
+		to := wires.Controls{Echo: wired.Echo, Chords: wired.Chords, ChordStep: wired.ChordStep, Colors: map[string]wires.Levels{}}
+		whole := wired.Colors[names[fmt.Sprintf("%d/", l.id)]]
+		for _, c := range l.store.Get().Colors {
+			if v := whole.Under(wired.Colors[names[fmt.Sprintf("%d/%s", l.id, c.Name)]]); v != (wires.Levels{}) {
+				to.Colors[c.Name] = v
+			}
+		}
+		l.eng.Song = to
+	}
+	return toJSON(map[string]any{"objects": []object{}, "bpm": e.Clock.BPM(), "beat": e.Clock.Beat(now), "wires": e.WireReadings(), "live": e.Moving()})
+}
+
+func scaled(r image.Rectangle, by float64) image.Rectangle {
+	n := func(v int) int { return int(float64(v) * by) }
+	return image.Rect(n(r.Min.X), n(r.Min.Y), n(r.Max.X), n(r.Max.Y))
+}
+
+// withoutSong turns a layer's wires that would change the whole song into
+// mistakes, which say where they go.
+func withoutSong(c wires.Check) wires.Check {
+	own := []wires.Wire{}
+	for _, w := range c.Wires {
+		if wires.OfSong(w.Out) {
+			c.Errors = append(c.Errors, wires.Error{Line: w.Line, Text: w.Out + " belongs to the whole song, so this wire goes in Master"})
+		} else {
+			own = append(own, w)
+		}
+	}
+	c.Wires = own
+	slices.SortFunc(c.Errors, func(a, b wires.Error) int { return a.Line - b.Line })
+	return c
 }

@@ -92,7 +92,10 @@ type Engine struct {
 	Paused bool
 	// Follows says another engine sharing this Clock sets its tempo and plays
 	// the beat. Set it like Steady.
-	Follows   bool
+	Follows bool
+	// Song is what wires for the whole song ask of this engine, on top of its
+	// own. Set it like Steady.
+	Song      wires.Controls
 	beat      perform.Beat
 	dynamic   clock.Dynamic
 	tempoAt   time.Time // when a wire last moved the tempo; zero when none has it
@@ -214,7 +217,7 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 	// Longer than a picture, so it's never late, and under a sixteenth, so the
 	// beat's next step is the one meant.
 	e.rig.Ahead = min(0.2, 0.08*e.Clock.BPM()/60)
-	wired := e.rig.Step(now, s.Wires, s.ColorNames(), objects, aspect, f.Width)
+	wired := e.rig.Step(now, s.Wires, s.ColorNames(), objects, aspect, f.Width).Under(e.Song)
 	s = withWires(s, wired)
 	e.performer.Wires, e.performer.Still = wired, e.Steady
 	e.performer.Resting = e.Steady && !e.Paused && (e.Playhead == nil || e.Playhead.Speed == 0)
@@ -240,6 +243,27 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 	}
 	e.lastFrame = f.Time
 	e.latency = time.Since(f.Time)
+}
+
+// Conduct is Process for an engine that plays no picture of its own: it sets
+// the tempo, plays the beat, and runs wires on objects seen by others, whose
+// boxes are in a picture 1000 wide. It returns what the wires ask for.
+func (e *Engine) Conduct(now time.Time, objects []track.Object) wires.Controls {
+	if e.resetReq.Swap(false) {
+		e.beat.Again()
+	}
+	s := e.store.Get()
+	e.rig.Playhead, e.rig.Beat = e.Playhead, e.Clock.Beat(now)
+	e.rig.Ahead = min(0.2, 0.08*e.Clock.BPM()/60) // as in Process
+	wired := e.rig.Step(now, s.Wires, s.ColorNames(), objects, 16.0/9, 1000)
+	s = withWires(s, wired)
+	e.updateTempo(now, s, objects, wired.Tempo)
+	e.beat.Step(now, s, e.Clock, wired, e.Voices, e.Paused)
+	e.Voices.Tick(now)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.objects, e.wired, e.lastFrame = objects, wired, now
+	return wired
 }
 
 // fitting drops blobs bigger than most, unless they're a playing object that

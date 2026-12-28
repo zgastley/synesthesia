@@ -73,13 +73,13 @@ try{
  const onCable=(line,f,seg=0)=>ev(`(()=>{const c=document.querySelectorAll('.cable[data-line="${line}"] .base')[${seg}],o=document.querySelector('.patch-bay').getBoundingClientRect(),p=c.getPointAtLength(c.getTotalLength()*${f});return [o.x+p.x,o.y+p.y]})()`);
  await setW('red.height -> blue.brightness\nany.size -> echo');
  // both ends of a wire
- await go(await dot('in','red.height'),await dot('in','green.height',1));ok('left end moves',/^green\.height -> blue\.brightness/.test(await wires()),await wires());
+ await go(await onCable(1,.2),await dot('in','green.height',1));ok('left end moves',/^green\.height -> blue\.brightness/.test(await wires()),await wires());
  await go(await onCable(1,.15),await dot('in','orange.height',1));ok('grab a cable near its left',/^orange\.height -> blue\.brightness/.test(await wires()),await wires());
  await go(await onCable(1,.85),await dot('out','tempo'));ok('grab a cable near its right',/^orange\.height -> tempo/.test(await wires()),await wires());
  await ev(`[...document.querySelectorAll('#wires-list .btn')].find(b=>b.textContent==='Done')?.click()`);await sleep(200); await click(...await onCable(1,.5));await sleep(300);ok('a click still opens settings',await ev(`document.querySelector('#wires-list li')?.dataset.line==='1'`));
  await setW('red.height + blue.size -> echo\nany.size -> all.loudness');
  await go(await onCable(1,.2,1),await dot('in','green.height',1));ok('one end of a mix moves',/^red\.height \+ green\.height -> echo/.test(await wires()),await wires());
- let p=await dot('in','red.height');await go(p,[p[0]+70,p[1]-20]);ok('one end of a mix comes out',/^green\.height -> echo/.test(await wires()),await wires());
+ let p=await onCable(1,.2,0);await go(p,[p[0]+70,p[1]-20]);ok('one end of a mix comes out',/^green\.height -> echo/.test(await wires()),await wires());
  p=await dot('in','any.size');await click(...p);await sleep(80);await click(...await dot('out','tempo'));await sleep(500);ok('click a used dot for one more wire',/any\.size -> all\.loudness/.test(await wires())&&/any\.size -> tempo/.test(await wires()),await wires());
  // arrows
  await ev(`document.querySelector('.patch-all').click()`);await sleep(200);ok('open all',await ev(`[...document.querySelectorAll('.node')].filter(n=>n.querySelector('button.name')).every(n=>n.classList.contains('open'))&&document.querySelector('.patch-all').textContent==='Close all'`));await shot('m1');

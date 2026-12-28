@@ -431,6 +431,21 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
 #layers-above[hidden], #layers-below[hidden] { display: none; }
 .layer { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .layer.open { border-color: var(--accent); }
+.layer-rename { flex: 1; min-width: 80px; max-width: 220px; margin: 0; }
+#song-about { display: none; margin: 0 0 8px; }
+.master-open #song-about { display: block; }
+#together { display: none; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.master-open #together { display: block; }
+/* What's here is one layer's, so it's not Master's. */
+.master-open :is(#tools, #seen, #line, #stage-bar .tabs, #which-camera) { display: none !important; }
+/* Each setting is in one place: the song's in Master, a layer's in the layer. */
+.layered:not(.master-open) :is(#tempo-knob, #key-knob, [data-knob=chords], [data-knob=bars], #beat-row) { display: none; }
+.master-open #knobs > .grid:first-of-type > .knob:not(#tempo-knob, #key-knob, [data-knob=chords], [data-knob=bars]), .master-open :is(#scene-card, #beat-snap, #colors-card, #more-settings) { display: none; }
+/* Everything closed: only the rows show. The picture keeps its size out of
+   sight, as it's still playing. */
+.folded main { display: none !important; }
+body.folded #stage { display: block; position: fixed; top: 0; left: -200vw; width: 640px; height: 700px; visibility: hidden; }
+.layer .layer-edit { padding: 3px 6px; background: none; border-color: transparent; color: var(--muted); }
 .layer .btn { min-width: 32px; padding: 3px 8px; }
 .layer [data-key=muted][aria-pressed=true] { background: var(--danger); border-color: var(--danger); color: #fff; }
 .layer [data-key=solo][aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -445,11 +460,18 @@ body.browser { font-family: Sora, "Helvetica Neue", sans-serif; font-size: 12.5p
   /* The open layer scrolls by itself, so the other rows stay in reach. */
   body.layered { height: 100vh; grid-template-rows: auto auto minmax(420px, 1fr) auto; align-items: stretch; }
   .layered #stage { position: static; max-height: none; min-height: 0; overflow-y: auto; }
+  body.folded { grid-template-rows: auto auto; align-content: start; }
   .layered main { min-height: 0; overflow-y: auto; align-content: start; }
   .layered #screen { --fit: min(100%, max(380px, (100vh - 620px) * 1.7778)); }
 }
 @media (max-width: 999px) {
   #layers-above, #layers-below { padding: 4px 16px 0; }
-  .layer input[type=range] { width: 70px; }
+  .layer { gap: 5px; }
+  .layer input[type=range] { width: 58px; }
+  .layer:not(.master) .layer-name { gap: 6px; }
+  .layer-name canvas { width: 40px; height: 23px; }
+  .layer:not(.master) .layer-name i { width: auto; }
+  .layer-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer .layer-edit { min-width: 26px; padding: 3px 0; }
   .layer-name span { display: none; }
 }

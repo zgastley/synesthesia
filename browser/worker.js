@@ -29,14 +29,17 @@ let front = 1;
 const behind = new Set();
 let spent = { ms: 0, steps: 0, most: 0, since: 0 };
 let stepping = 0;
+function timed(fn) {
+  const from = performance.now();
+  fn();
+  const took = performance.now() - from;
+  spent.ms += took;
+  spent.steps++;
+  spent.most = Math.max(spent.most, took);
+}
 function stepAll() {
   for (const id of behind) {
-    const from = performance.now();
-    objects(() => chroma.step(id), { layer: id, behind: true });
-    const took = performance.now() - from;
-    spent.ms += took;
-    spent.steps++;
-    spent.most = Math.max(spent.most, took);
+    timed(() => objects(() => chroma.step(id), { layer: id, behind: true }));
   }
   const now = performance.now();
   if (now - spent.since > 1000) {
@@ -57,14 +60,20 @@ const get = (url) => fetch(url, { cache: 'no-cache' }).then((r) => {
 
 const commands = {
   frame: (m) => objects(() => chroma.frame(new Uint8Array(m.pixels), m.w, m.h, m.from, m.to, m.speed, m.paused), { camera: true }),
+  behind: (m) => {
+    if (m.layer !== front) timed(() => objects(() => chroma.behind(m.layer, new Uint8Array(m.pixels), m.w, m.h), { layer: m.layer, behind: true }));
+    postMessage({ type: 'seen', layer: m.layer });
+  },
   photo: (m) => chroma.photo(new Uint8Array(m.pixels), m.w, m.h, m.drawing),
   scan: (m) => objects(() => chroma.scan(m.from, m.to, m.speed, m.paused)),
   peek: (m) => postMessage({ type: 'peek', layer: front, at: m.at, isNew: m.isNew, ...JSON.parse(chroma.peek(m.at)) }),
   api: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.api(m.method, m.url, m.body || '')) }),
-  add: (m) => { chroma.add(m.id); behind.add(m.id); step(); },
+  // 0 is the song itself, which leads the rest.
+  add: (m) => { chroma.add(m.id); behind.add(0).add(m.id); step(); },
+  song: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.song(m.method, m.url, m.body || '')) }),
   front: (m) => { chroma.front(m.id, m.beats); behind.add(front); behind.delete(m.id); front = m.id; step(); },
   play: (m) => chroma.play(m.on, m.beat, m.beats),
-  drop: (m) => { chroma.drop(m.id); behind.delete(m.id); step(); },
+  drop: (m) => { chroma.drop(m.id); behind.delete(m.id); if (behind.size === 1) behind.clear(); step(); },
   cameraNote: (m) => chroma.cameraNote(m.text),
 };
 

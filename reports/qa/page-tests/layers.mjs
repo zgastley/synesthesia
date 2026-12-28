@@ -12,9 +12,9 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  const shot=async n=>writeFileSync(`${S}/${tag}-${n}.png`,Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).result.data,'base64'));
  await cdp('Runtime.enable');await cdp('Page.enable');await cdp('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:W<700});await cdp('Page.navigate',{url});await sleep(2500);
  const E=ms=>sleep(ms),click=async(q,ms=900)=>{await ev(`document.querySelector(${JSON.stringify(q)}).click()`);await sleep(ms)};
- const rows=()=>ev(`[...document.querySelectorAll('.layer-name b')].map(b=>b.textContent+(b.parentElement.getAttribute('aria-expanded')==='true'?'*':''))`);
+ const rows=()=>ev(`[...document.querySelectorAll('.layer:not(.master) .layer-name b')].map(b=>b.textContent+(b.parentElement.getAttribute('aria-expanded')==='true'?'*':''))`);
  // every note each layer starts, in beats of the shared clock's tempo
- await ev(`window.L=platform.layers;window.notes={};window.hook=()=>{for(const l of L.list()){const s=l===L.front()?platform.debug.synth:l.synth;if(!s||s.hooked)continue;s.hooked=1;const id=l.id,was=s.midi;s.midi=function(port,snd,st,n,v,o,t){if((st&0xf0)===0x90&&v)(notes[id]??=[]).push([performance.now(),port,n]);return was.apply(this,arguments)}}}`);
+ await ev(`window.L=platform.layers;window.notes={};window.hook=()=>{for(const l of [...L.list(),...(L.song()?[L.song()]:[])]){const s=l===L.front()?platform.debug.synth:l.synth;if(!s||s.hooked)continue;s.hooked=1;const id=l.id,was=s.midi;s.midi=function(port,snd,st,n,v,o,t){if((st&0xf0)===0x90&&v)(notes[id]??=[]).push([performance.now(),port,n]);return was.apply(this,arguments)}}}`);
  const count=async ms=>{await ev('hook();notes={}');await sleep(ms);return ev('notes')};
  const level=(which,ms=1200)=>ev(`(async()=>{const m=${which};const a=new Float32Array(2048);let top=0;const t=performance.now();while(performance.now()-t<${ms}){m.getFloatTimeDomainData(a);for(const v of a)top=Math.max(top,Math.abs(v));await new Promise(r=>setTimeout(r,35))}return top})()`);
  ok('one layer looks as before',await ev(`document.getElementById('layers-above').hidden&&!document.body.classList.contains('layered')`));
@@ -30,7 +30,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
  ok('a mode is only this layer’s',await ev(`L.list()[0].sound.room!==platform.state().sound.room||JSON.stringify(L.list()[0].settings.band)!==JSON.stringify(platform.state().settings.band)`));
  const bpm=await ev('platform.state().settings.tempo.bpm');ok('the song’s tempo and beat stay',bpm===96&&await ev(`platform.state().settings.beat.style===L.list()[0].settings.beat.style`),bpm);await ev(`platform.api('PATCH','/api/settings',{tempo:{bpm:104}}).then(r=>panel.use(r))`);await sleep(400);ok('a new tempo is everyone’s',await ev('L.list()[0].settings.tempo.bpm')===104);
  await ev(`platform.board().replace([{kind:'circle',color:'Violet',x:200,y:200,w:80,h:80}])`);await sleep(600);
- await click('#layers-above .layer-name',1500);ok('back to the first',JSON.stringify(await rows())==='["Layer 1*","Layer 2"]',await rows());await shot('first');
+ await click('.layer:not(.master) .layer-name',1500);ok('back to the first',JSON.stringify(await rows())==='["Layer 1*","Layer 2"]',await rows());await shot('first');
  ok('with its own drawing',await ev('platform.board().shapes.length')>3&&await ev('L.list()[1].drawing.length')===1);ok('and its own sound',await ev(`platform.state().sound.room`)==='Vinyl',await ev(`platform.state().sound.room`));
  n=await count(6000);ok('both still play',ons(1).length>4&&ons(2).length>=1,[ons(1).length,ons(2).length]);
  // where the lines are
@@ -47,7 +47,7 @@ try{let t;for(let i=0;i<50&&!t;i++){await sleep(200);try{t=(await(await fetch(`h
   const top=await level('(()=>{const c=platform.debug.synth.ctx,a=new AnalyserNode(c,{fftSize:2048});platform.debug.master.out.connect(a);return a})()',2500);
   console.log(`     ${many} layers: worker ${(r.load.share*100).toFixed(0)}% busy with those behind (longest step ${r.load.most.toFixed(0)} ms), sound keeps up ${(r.audio*100).toFixed(0)}%, screen ${r.late.toFixed(0)} ms, peak ${top.toFixed(2)}`);ok(`${many} layers keep up`,r.audio>.98&&r.load.share<.7&&top<1,JSON.stringify(r));}
  await shot('eight');ok('no more than eight',await ev(`document.getElementById('layer-add').disabled`));
- n=await count(5000);ok('all eight play',Object.keys(n).length===8,Object.keys(n));
+ n=await count(5000);ok('all eight play',Object.keys(n).filter(k=>k!=='0').length===8,Object.keys(n));
  for(let i=0;i<7;i++)await ev('L.drop(L.list().at(-1).id)');await sleep(500);ok('back to one',await ev('L.list().length')===1);
  ok('nothing spills sideways',await ev('document.documentElement.scrollWidth<=innerWidth'));ok('no errors',!errs.length,errs[0]);
 }catch(e){bad++;console.log('CRASH',e)}finally{console.log('bad',bad);ch.kill()}process.exit(bad?1:0);

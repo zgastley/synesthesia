@@ -56,12 +56,13 @@ const waiting = new Map();
 let nextId = 0;
 let crashed = '';
 
-function ask(method, url, body) {
+const askSong = (method, url, body) => ask(method, url, body, 'song');
+function ask(method, url, body, type = 'api') {
   if (crashed) return Promise.reject(new Error(crashed));
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     waiting.set(id, { resolve, reject });
-    worker.postMessage({ type: 'api', id, method, url, body: body && JSON.stringify(body) });
+    worker.postMessage({ type, id, method, url, body: body && JSON.stringify(body) });
   });
 }
 
@@ -79,7 +80,7 @@ const handlers = {
     else w.resolve(body);
   },
   midi(m) {
-    const back = m.layer !== front.id && layers.find((l) => l.id === m.layer);
+    const back = m.layer !== front.id && everyone().find((l) => l.id === m.layer);
     if (back) {
       if (sound.output === 'midi') sendMidi(m);
       else if (back.synth) {
@@ -93,9 +94,16 @@ const handlers = {
     }
   },
   objects(m) {
+    if (m.layer === 0) {
+      if (!song) return;
+      song.live = m.live;
+      if (song.synth) song.synth.tempo = m.bpm;
+      if (song.open) window.wires?.glow(m.wires || []);
+      return;
+    }
     if (m.layer !== front.id || m.behind) {
       const back = m.layer !== front.id && layers.find((l) => l.id === m.layer);
-      if (back?.synth) { back.synth.tempo = m.bpm; back.synth.outlines(filled(back, m.objects)); }
+      if (back?.synth) { back.synth.tempo = m.bpm; back.synth.outlines(back.now = filled(back, m.objects)); }
       return;
     }
     busy = false;
@@ -111,20 +119,22 @@ const handlers = {
     shapes = new Map(m.objects.map((o) => [o.id, o.shape || known.get(o.id)])); // each is only sent when it changes
     for (const o of m.objects) o.shape = shapes.get(o.id);
     synth?.outlines(m.objects);
-    window.wires?.glow(m.wires || []);
-    window.desk?.live({ ...m.live, bpm: m.bpm });
+    if (!song?.open) window.wires?.glow(m.wires || []);
+    window.desk?.live(song ? { ...song.live, echo: m.live?.echo, loudness: m.live?.loudness, bpm: m.bpm } : { ...m.live, bpm: m.bpm });
     if (!!m.camera === !!photo) return; // from before a switch between camera and photo
     if (running) draw(paused && !photo ? m.objects.map((o) => ({ ...o, sounding: false })) : m.objects);
   },
   load(m) { layerLoad = m; },
+  seen(m) { const l = layers.find((x) => x.id === m.layer); if (l) l.asked = 0; },
   peek(m) {
     if (m.layer !== front.id) return;
-    if (m.at < 0) { photoColors = byName(m.objects); window.wires?.refresh(); if (m.isNew) window.scenes?.pictureChanged(); } else if (photo && paused) draw(m.objects);
+    if (m.at < 0) { photoColors = byName(m.objects); photoObjects = m.objects; songColors(); window.wires?.refresh(); if (m.isNew) window.scenes?.pictureChanged(); } else if (photo && paused) draw(m.objects);
   },
   crash(m) {
     crashed = m.error;
     for (const w of waiting.values()) w.reject(new Error(crashed));
     waiting.clear();
+    stopCamera();
     closeCamera();
     synth?.silence();
     fail(`${m.error} Reload the page to try again.`);
@@ -170,8 +180,21 @@ const cameraNote = (text) => worker.postMessage({ type: 'cameraNote', text });
 window.platform = {
   async api(method, url, body) {
     if (url === '/api/live') return { status: { connected: false } }; // the page can't reach Ableton's track list
+    if (song?.open) { // Master is open, so its wires are the ones on the page
+      if (url === '/api/wires') return askSong(method, url, body);
+      if (url === '/api/settings' && method === 'PATCH' && body.wires !== undefined) {
+        const { wires, ...rest } = body;
+        song.wires = (await askSong('PATCH', url, { wires })).wires;
+        await songColors();
+        if (!Object.keys(rest).length) { window.layers?.draw(); return shown(); }
+        body = rest;
+      }
+    }
     const res = await ask(method, url, body);
-    if (url === '/api/status') status = res.engine;
+    if (url === '/api/status') {
+      status = res.engine;
+      if (song?.open) status.wires = (await askSong(method, url)).engine.wires;
+    }
     if (url === '/api/settings') {
       settings = res;
       if (method !== 'GET') store.set(SETTINGS_KEY, JSON.stringify(res));
@@ -179,6 +202,7 @@ window.platform = {
       shareSong();
       renderSounds();
       if (method !== 'GET') { window.desk?.draw(); window.scenes?.draw(); showTools(); }
+      return shown();
     }
     return res;
   },
@@ -191,12 +215,14 @@ window.platform = {
   still: () => !!photo || deck.on, // played as things are met, not as they move
   moving: () => [...motion].filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).map(([name]) => name), // on camera, most first
   inView() { // colors to suggest: everything in the photo, or lately on camera
+    if (song?.open) return song.colors.filter((c) => c.enabled).map((c) => c.name);
     if (photo) return photoColors;
     const now = performance.now();
     // In the palette's order, so the same things in view give the same scene.
     return settings.colors.map((c) => c.name).filter((name) => now - lastSeen.get(name) < (deck.on ? 66000 / deck.bpm * deck.beats : 5000)); // with a line, once across
   },
   state: () => ({ settings, sound, scan: sound.scan }),
+  shown: () => shown(), // as state's, but with Master's wires while it's open
   status: () => status,
   rooms: Object.keys(ROOMS),
   roomAbout: (room) => ROOMS[room].about,
@@ -212,9 +238,9 @@ window.platform = {
   kits: KITS,
   glitches: GLITCHES,
   soundTab: (id) => soundTab(id),
-  setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; for (const l of layers) if (l.sound) l.sound.kit = sound.kit; saveSound(); },
-  boxes: () => sound.boxes,
-  setBoxes(b) { sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
+  setKit(kit) { sound.kit = Object.hasOwn(KITS, kit) ? kit : ''; for (const l of everyone()) if (l.sound) l.sound.kit = sound.kit; saveSound(); },
+  boxes: () => (song?.open ? song.boxes : sound.boxes),
+  setBoxes(b) { if (song?.open) { song.boxes = cleanBoxes(b); return; } sound.boxes = cleanBoxes(b); saveSound(); window.sheet?.refresh(); },
   setLevels(l) { sound.levels = cleanLevels(l); saveSound(); mix(); },
   // pickRoom is the player choosing; held notes start again in the new sound.
   async pickRoom(room) {
@@ -239,6 +265,7 @@ window.platform = {
     if (layers.length > 1) { // the song's stay, for the other layers
       for (const k of ['tempo', 'harmony', 'compose', 'beat']) delete next[k];
       kit = sound.kit;
+      if (next.wires) next.wires = splitWires(next.wires)[0];
     }
     if (next.play) next.play = { repeat_sync: false, ...next.play }; // scenes saved before it existed
     const res = await this.api('PATCH', '/api/settings', next);
@@ -261,7 +288,7 @@ window.platform = {
   shapes: { kinds: Object.keys(Board.KINDS), paints: Object.keys(Board.PAINTS), most: Board.MOST },
   everything() {
     const { room, colors, kit, boxes, levels, echo, space, wear, shape, lock, scan, cameraScan } = sound;
-    return structuredClone({ settings, room, colors, kit, boxes, levels, echo, space, wear, shape, lock: !!lock, scan: String(scan), cameraScan: String(cameraScan), shapes: board.shapes });
+    return structuredClone({ settings: shown(), room, colors, kit, boxes, levels, echo, space, wear, shape, lock: !!lock, ...(song?.open && { boxes: song.boxes }), scan: String(scan), cameraScan: String(cameraScan), shapes: board.shapes });
   },
   async change(next) {
     await window.panel.flush();
@@ -296,6 +323,7 @@ window.platform = {
     return p.width && photo ? [p.width, p.height] : [video.videoWidth || 1280, video.videoHeight || 720];
   },
   paint(g, w, h) {
+    if (song?.open) { together(g, w, h, 0); return; }
     g.fillStyle = '#000';
     g.fillRect(0, 0, w, h);
     if (!photo && !video.videoWidth) return; // the camera's still starting
@@ -348,6 +376,7 @@ const stage = el(`
         <canvas id="feed" hidden></canvas>
         <canvas id="photo" hidden></canvas>
         <canvas id="overlay"></canvas>
+        <canvas id="together" role="img" aria-label="Every layer’s shapes, each with its layer’s number"></canvas>
         <button id="big-play" type="button" aria-label="Play"><span></span></button>
       </div></div>
       <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Playhead" hidden>
@@ -601,6 +630,7 @@ let cameraId = '';
 let photo = null; // playing this picture instead of the camera
 const board = new Board();
 let photoColors = []; // what's in it, most first
+let photoObjects = []; // and where
 let paused = true;
 let solo = []; // the only colors to hear, if any
 let shapes = new Map(); // object → its outline, as last sent
@@ -612,36 +642,103 @@ const byName = (objects) => {
   return [...size].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 };
 
-async function openCamera() {
-  closeCamera();
-  const size = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: cameraId ? { ...size, deviceId: { exact: cameraId } } : { ...size, facingMode: 'user' },
-  });
+// openCamera says whether it's on: something else may have been opened while the
+// camera was starting, or the player asked.
+let cameraTurn = 0;
+// One camera does for every layer that plays it, so it stays on while any of
+// them does. onCamera is whether the one in front is.
+const onCamera = () => !photo && !!video.srcObject;
+const cameraBehind = () => layers.some((l) => l !== front && l.from === 'camera');
+function stopCamera() {
+  video.srcObject?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  video.srcObject = null;
+}
+async function useCamera(stream) {
   const track = stream.getVideoTracks()[0];
-  track.onended = () => { silence(); closeCamera(); fail('The camera stopped. Check it, then try again.'); };
+  track.onended = () => {
+    const mine = onCamera();
+    stopCamera();
+    const why = 'The camera stopped. Check it, then try again.';
+    if (mine) { silence(); closeCamera(); fail(why); } else { $('problem').textContent = why; window.layers?.draw(); }
+  };
   // A camera facing the player should act like a mirror; one facing away shouldn't.
   mirrored = track.getSettings().facingMode !== 'environment';
   $('frame').classList.toggle('mirrored', mirrored);
   video.srcObject = stream;
   await video.play();
+}
+async function openCamera() {
+  closeCamera(true);
+  small.width = 1; // so the frame takes the camera's shape again
+  const turn = cameraTurn;
+  if (video.srcObject) { // another layer has it on
+    await video.play();
+    if (turn !== cameraTurn) return false;
+    $('which-camera').hidden = $('which-camera').options.length < 2;
+    return true;
+  }
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } };
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: cameraId ? { ...size, deviceId: { exact: cameraId } } : { ...size, facingMode: 'user' },
+  });
+  if (turn !== cameraTurn) { // another layer was opened meanwhile, or a photo here
+    if (video.srcObject || !cameraBehind()) stream.getTracks().forEach((t) => t.stop());
+    else { await useCamera(stream).catch(() => {}); if (paused) video.pause(); playBehind(); window.layers?.draw(); }
+    return false;
+  }
+  await useCamera(stream);
+  if (turn !== cameraTurn) return false;
+  const track = stream.getVideoTracks()[0];
   const current = track.getSettings().deviceId;
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  if (turn !== cameraTurn) return false;
   $('which-camera').replaceChildren(...cams.map((c, i) => new Option(c.label || `Camera ${i + 1}`, c.deviceId)));
   $('which-camera').value = current;
   $('which-camera').hidden = cams.length < 2;
+  return true;
 }
 
-function closeCamera() {
+// playBehind sends the camera to the layers that play it behind the one in
+// front, in less detail so everything else stays in time.
+let playingBehind = false;
+const behindCtx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+function playBehind() {
+  if (playingBehind) return;
+  playingBehind = true;
+  const next = () => {
+    if (!video.srcObject || !cameraBehind()) { playingBehind = false; return; }
+    later(next, 33);
+    const { videoWidth: vw, videoHeight: vh } = video;
+    if (paused || !vw) return;
+    // One at a time, whoever has waited longest, so more of them don't cost more.
+    const [l] = layers.filter((x) => x !== front && x.from === 'camera').sort((x, y) => (x.sent || 0) - (y.sent || 0));
+    if (!l.asked || performance.now() - l.asked > 3000) {
+      const w = Math.min(vw, l.settings.detection.process_width || vw, 640);
+      const h = Math.round(vh * w / vw);
+      const c = behindCtx.canvas;
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      behindCtx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? w : 0, 0);
+      behindCtx.drawImage(video, 0, 0, w, h);
+      const pixels = behindCtx.getImageData(0, 0, w, h).data.buffer;
+      l.sent = l.asked = performance.now();
+      worker.postMessage({ type: 'behind', layer: l.id, pixels, w, h }, [pixels]);
+    }
+  };
+  next();
+}
+
+// closeCamera takes the camera away from the layer in front. It goes off unless
+// another layer plays it, or keep says so.
+function closeCamera(keep) {
+  cameraTurn++;
   running = false;
   $('asleep').hidden = true;
   photo = null;
-  photoColors = [];
+  photoColors = photoObjects = [];
   $('photo').hidden = $('scrub').hidden = $('feed').hidden = true;
   $('frame').classList.remove('deck');
   synth?.turn(0, null);
-  video.srcObject?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
-  video.srcObject = null;
+  if (!keep && !cameraBehind()) stopCamera();
   overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
   lastSeen.clear();
   $('seen').replaceChildren();
@@ -657,7 +754,7 @@ function wakeSynth() {
     setSolo(solo);
     mix();
     synth.muted = sound.muted;
-    for (const l of layers) if (l !== front) wakeLayer(l); // the sound was restarted
+    for (const l of everyone()) if (l !== front) wakeLayer(l); // the sound was restarted
     mixLayers();
     // The system can pause audio, e.g. when headphones are unplugged.
     synth.ctx.onstatechange = wake;
@@ -699,6 +796,10 @@ const OWN = ['room', 'echo', 'space', 'wear', 'shape', 'scan', 'cameraScan', 'la
 const MOST_LAYERS = 8;
 let front = { id: 1, name: 'Layer 1', level: 1, muted: false, solo: false };
 let layers = [front];
+let song = null; // with more than one: what plays the beat, and has Master's wires
+const everyone = () => (song ? [...layers, song] : layers);
+// shown is the settings the page's controls are for.
+const shown = () => (song?.open ? { ...settings, wires: song.wires, colors: song.colors } : settings);
 let switching = Promise.resolve(); // one at a time
 
 function wakeLayer(l) {
@@ -715,12 +816,13 @@ function mixLayers() {
     master.in.connect(master.limiter).connect(new GainNode(synth.ctx, { gain: 0.7 })).connect(master.out);
   }
   const solo1 = layers.some((l) => l.solo);
-  for (const l of layers) l.fader?.gain.setTargetAtTime(l.muted || (solo1 && !l.solo) ? 0 : l.level ** 2, synth.ctx.currentTime, 0.02);
+  for (const l of everyone()) l.fader?.gain.setTargetAtTime(l.muted || (solo1 && !l.solo) ? 0 : l.level ** 2, synth.ctx.currentTime, 0.02);
 }
 const playLayers = () => worker.postMessage({ type: 'play', on: !paused, beat: deck.on ? deck.head * deck.beats : 0, beats: deck.on ? deck.beats : 0 });
 // shareSong gives the others what the whole song has in common, as the worker has.
 function shareSong() {
-  for (const l of layers) {
+  songColors();
+  for (const l of everyone()) {
     if (l === front || !l.settings) continue;
     const { tempo, harmony, compose, beat } = structuredClone(settings);
     const was = l.settings.tempo.bpm;
@@ -730,24 +832,110 @@ function shareSong() {
   }
   window.layers?.draw();
 }
+// headOf is where the line of a layer behind is, 0..1 across.
+function headOf(l) {
+  if (!paused && l.beats && deck.clock) l.head = wrap((deck.clock.beat + (performance.now() - deck.clock.at) / 60000 * deck.clock.bpm) / l.beats);
+  return l.head;
+}
 // setAside puts what's in front in its place in the list.
 function setAside() {
   Object.assign(front, {
     synth, settings, solo1: solo, shapes, head: deck.head, beats: deck.on ? deck.beats : 0,
     sound: structuredClone(Object.fromEntries(OWN.map((k) => [k, sound[k]]))),
     drawing: board.shapes, past: board.past, pasts: board.pasts, song: board.song,
-    from: onBoard() ? 'canvas' : photo ? 'photo' : 'camera', photo: onBoard() ? null : photo, scenes: window.scenes.swap(),
+    from: onBoard() ? 'canvas' : photo ? 'photo' : 'camera', photo: onBoard() ? null : photo, photoColors, photoObjects, now: [], scenes: window.scenes.swap(),
   });
 }
+// What a layer's color is called in Master's wires: layer_1_red.
+const named = (l, color) => `${l.name}_${color}`;
+const token = (s) => s.toLowerCase().replace(/[ -]/g, '_'); // as in wires.js
+// splitWires takes out the wires that change the whole song, with the notes
+// right above them.
+function splitWires(text) {
+  const [own, whole] = [[], []];
+  let notes = [];
+  for (const line of (text || '').split('\n')) {
+    if (/^\s*#/.test(line)) { notes.push(line); continue; }
+    const to = /->\s*(tempo\b|chord\s*\.|beat\s*\.)/i.test(line.split('#')[0]) ? whole : own;
+    to.push(...notes, line);
+    notes = [];
+  }
+  own.push(...notes);
+  return [own, whole].map((l) => l.join('\n').trim());
+}
+// words changes the names in a text's wires, leaving the notes alone. fn gets
+// each name and whether it's after the arrow.
+const words = (text, fn) => text.split('\n').map((line) => {
+  const at = line.indexOf('#');
+  const wire = at < 0 ? line : line.slice(0, at);
+  const arrow = wire.indexOf('->');
+  return wire.replace(/(?<![.\p{L}\p{N}_])[\p{L}\p{N}_]+(?=\s*[.,)])/gu, (w, i) => fn(w.toLowerCase(), arrow >= 0 && i > arrow) ?? w) + (at < 0 ? '' : line.slice(at));
+}).join('\n');
+// toSong is a layer's wires as Master would write them, and fromSong the other
+// way, without those that are about other layers.
+const toSong = (l, text) => words(text, (w) => (['any', 'all'].includes(w) ? token(l.name) : settings.colors.some((c) => token(c.name) === w) ? token(named(l, w)) : null));
+function fromSong(l, text) {
+  const others = layers.filter((x) => x !== l).map((x) => token(x.name));
+  const about = (line) => { let yes = false; words(line, (w) => { if (others.some((o) => w === o || w.startsWith(`${o}_`))) yes = true; return null; }); return yes; };
+  const mine = token(l.name);
+  return words(text.split('\n').filter((line) => !about(line)).join('\n'), (w, after) => (w === mine ? (after ? 'all' : 'any') : w.startsWith(`${mine}_`) ? w.slice(mine.length + 1) : null));
+}
+
+// songColors tells Master what there is to wire: each layer as a whole, and
+// each color in its picture.
+let toldColors = '';
+async function songColors() {
+  if (!song || !settings) return;
+  const used = new Set();
+  words(song.wires, (w) => { used.add(w); return null; });
+  let all = layers.flatMap((l) => {
+    const on = l === front;
+    const set = on ? settings : l.settings;
+    const from = on ? (onBoard() ? 'canvas' : photo ? 'photo' : 'camera') : l.from;
+    const seen = from === 'canvas' ? (on ? board.shapes : l.drawing).map((s) => s.color) : from === 'photo' ? (on ? photoColors : l.photoColors) : set.colors.filter((c) => !isPlain(c)).map((c) => c.name);
+    return [{ ...set.colors[0], name: l.name, port: `${l.id}/`, rgb: [150, 158, 175], enabled: true },
+      ...set.colors.map((c) => ({ ...c, name: named(l, c.name), port: `${l.id}/${c.name}`, enabled: c.enabled && seen.includes(c.name) })).filter((c) => c.enabled || used.has(token(c.name)))];
+  });
+  if (all.length > 64) { // as many as it takes: whole layers and what's wired come first
+    const first = (c) => c.port.endsWith('/') || used.has(token(c.name));
+    const keep = new Set([...all.filter(first), ...all.filter((c) => !first(c))].slice(0, 64));
+    all = all.filter((c) => keep.has(c));
+  }
+  const told = JSON.stringify(all);
+  if (told === toldColors) return;
+  toldColors = told;
+  song.colors = all;
+  await askSong('PATCH', '/api/settings', { colors: all }).catch(() => {});
+  if (song?.open) window.panel.use(shown());
+}
+// openSong shows Master's settings and wires in place of the front layer's.
+async function openSong(on) {
+  if (!song || !!song.open === on) return;
+  await window.panel.flush();
+  const code = window.sheet.swap(on ? song.code : front.code);
+  (on ? front : song).code = code;
+  song.open = on;
+  if (on) showTogether();
+  document.body.classList.toggle('master-open', on);
+  window.wires.forget();
+  window.panel.use(shown());
+  window.wires.refresh();
+  window.sheet.refresh();
+  window.scenes.draw();
+  window.layers?.draw();
+}
+
 async function toFront(next) {
   if (next === front) return;
   document.activeElement?.blur();
   await window.panel.flush();
+  await openSong(false);
   deck.letGo();
   synth?.turn(0, null);
   setAside();
-  if (front.from === 'camera') closeCamera();
-  const line = front.beats;
+  const camera = front.from === 'camera';
+  if (camera) closeCamera(true);
+  const [line, front0] = [front.beats, front];
   front = next;
   worker.postMessage({ type: 'front', id: next.id, beats: line });
   Object.assign(sound, structuredClone(next.sound));
@@ -756,6 +944,7 @@ async function toFront(next) {
   board.paint();
   board.keep();
   window.scenes.swap(next.scenes);
+  front0.code = window.sheet.swap(next.code);
   busy = false;
   drawn = [];
   lastSeen.clear();
@@ -778,33 +967,65 @@ async function toFront(next) {
   renderSounds();
   showTools();
   window.wires?.forget();
-  window.panel.use(settings);
+  window.panel.use(shown());
   window.wires?.refresh();
   window.scenes.draw();
   window.layers?.draw();
-  if (next.from === 'camera') start();
+  $('problem').textContent = '';
+  if (next.from === 'camera') start(true);
+  playBehind();
 }
+
+const RESERVED = ['any', 'all', 'playhead', 'wave', 'every', 'beat', 'chord', 'echo', 'tempo', 'distance', 'touch', 'master'];
 window.platform.layers = {
   most: MOST_LAYERS,
   list: () => layers,
   front: () => front,
+  song: () => song,
+  openSong: (on) => (switching = switching.then(() => openSong(on), () => {})),
+  // rename changes a layer's name, in Master's wires too. It says why not if it can't.
+  async rename(id, name) {
+    const l = layers.find((x) => x.id === id);
+    name = name.trim().replace(/[\s-]+/g, ' ');
+    if (!name || name === l.name) return '';
+    const t = token(name);
+    if (!/^[\p{L}\p{N} _]{1,20}$/u.test(name)) return 'Names are up to 20 letters and numbers.';
+    if (RESERVED.includes(t) || settings.colors.some((c) => token(c.name) === t)) return `“${name}” means something else in wires.`;
+    if (layers.some((x) => x !== l && (token(x.name) === t || token(x.name).startsWith(`${t}_`) || t.startsWith(`${token(x.name)}_`)))) return 'That’s too close to another layer’s name.';
+    const was = token(l.name);
+    l.name = name;
+    if (song) {
+      song.wires = words(song.wires, (w) => (w === was ? t : w.startsWith(`${was}_`) ? t + w.slice(was.length) : null));
+      if (song.code) song.code = '';
+      await songColors();
+      await askSong('PATCH', '/api/settings', { wires: song.wires });
+      if (song.open) { window.sheet.swap(''); window.panel.use(shown()); }
+    }
+    window.layers?.draw();
+    return '';
+  },
   load: () => layerLoad,
+  cameraOn: () => !!video.srcObject,
   // picture draws a layer's picture, with its line.
   picture(l, g, w, h) {
     const on = l === front;
-    const what = on ? (photo || (video.videoWidth ? video : null)) : l.photo || null;
+    const cam = (on ? !photo : l.from === 'camera') && video.srcObject && video.videoWidth;
+    const what = cam ? video : (on ? photo : l.photo) || null;
     g.fillStyle = Board.BACKGROUND;
     g.fillRect(0, 0, w, h);
-    if (what) g.drawImage(what, 0, 0, w, h);
+    if (what) {
+      g.save();
+      if (cam && mirrored) { g.translate(w, 0); g.scale(-1, 1); }
+      g.drawImage(what, 0, 0, w, h);
+      g.restore();
+    }
     else if (!on && l.from !== 'camera') {
       g.save();
       g.scale(w / Board.WIDTH, h / Board.HEIGHT);
       for (const s of l.drawing) { g.fillStyle = Board.PAINTS[s.color]; g.fill(board.path(s)); }
       g.restore();
     }
-    const beats = on ? 0 : l.beats;
-    if (!on && !paused && beats && deck.clock) l.head = wrap((deck.clock.beat + (performance.now() - deck.clock.at) / 60000 * deck.clock.bpm) / beats);
-    if (on ? deck.on : beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : l.head) * w - 1, 0, 2, h); }
+    if (on ? deck.on : l.beats) { g.fillStyle = '#fff'; g.fillRect((on ? deck.head : headOf(l)) * w - 1, 0, 2, h); }
   },
   select: (id) => (switching = switching.then(() => { const l = layers.find((x) => x.id === id); return l && toFront(l); }, () => {})),
   add: () => (switching = switching.then(async () => {
@@ -820,10 +1041,26 @@ window.platform.layers = {
     };
     layers.push(l);
     worker.postMessage({ type: 'add', id });
+    if (!song) { // what's for the whole song goes to Master
+      const [own, whole] = splitWires(settings.wires);
+      song = { id: 0, level: 1, open: false, wires: toSong(front, whole), colors: [], boxes: {}, code: '', live: {}, settings: structuredClone(settings), sound: structuredClone(front.sound), shapes: new Map() };
+      toldColors = '';
+      if (whole) {
+        l.settings.wires = own;
+        await window.platform.api('PATCH', '/api/settings', { wires: own });
+        front.settings = settings;
+      }
+      await songColors();
+      await askSong('PATCH', '/api/settings', { wires: song.wires });
+      wakeLayer(song);
+      l.settings.wires = own;
+      l.given = own;
+    }
     wakeLayer(l);
     mixLayers();
     playLayers();
     await toFront(l);
+    if (l.given !== undefined) { await window.platform.api('PATCH', '/api/settings', { wires: l.given }); delete l.given; window.panel.use(shown()); }
   }, () => {})),
   drop: (id) => (switching = switching.then(async () => {
     const i = layers.findIndex((l) => l.id === id);
@@ -834,6 +1071,16 @@ window.platform.layers = {
     worker.postMessage({ type: 'drop', id });
     l.synth?.close();
     l.fader?.disconnect();
+    if (layers.length === 1) { // it's all one again
+      await openSong(false);
+      const back = fromSong(front, splitWires(song.wires)[1]);
+      song.synth?.close();
+      song.fader?.disconnect();
+      song = null;
+      if (back) await window.platform.api('PATCH', '/api/settings', { wires: [settings.wires, back].filter(Boolean).join('\n') });
+      window.panel.use(shown());
+    } else await songColors();
+    if (photo && !cameraBehind()) stopCamera();
     mixLayers();
     window.layers?.draw();
   }, () => {})),
@@ -894,7 +1141,7 @@ board.onchange = () => {
   window.sheet?.refresh(); // the code follows a shape as it moves
   if (onBoard()) $('photo').getContext('2d').drawImage(board.canvas, 0, 0);
   clearTimeout(looking);
-  looking = setTimeout(() => { window.scenes?.draw(); if (onBoard()) worker.postMessage({ type: 'peek', at: -1 }); }, 400);
+  looking = setTimeout(() => { window.scenes?.draw(); songColors(); if (onBoard()) worker.postMessage({ type: 'peek', at: -1 }); }, 400);
   showTools();
 };
 
@@ -903,7 +1150,7 @@ function showTools() {
   const from = onBoard() ? 'canvas' : photo ? 'photo' : 'camera';
   if (from !== shownFrom) { shownFrom = from; window.scenes?.draw(); } // scenes are described for what's playing
   $('tools').hidden = !onBoard();
-  for (const [id, on] of [['draw', onBoard()], ['start', !!video.srcObject], ['open-photo', !!photo && !onBoard()]]) $(id).setAttribute('aria-pressed', on);
+  for (const [id, on] of [['draw', onBoard()], ['start', onCamera()], ['open-photo', !!photo && !onBoard()]]) $(id).setAttribute('aria-pressed', on);
   $('frame').classList.toggle('board', onBoard());
   window.desk?.draw();
   if (!onBoard()) return;
@@ -1025,7 +1272,7 @@ $('draw').onclick = () => {
   $('problem').textContent = '';
   if (onBoard()) return;
   const wasPaused = paused;
-  if (video.srcObject) silence();
+  if (onCamera()) silence();
   showPhoto(board.canvas);
   paused = wasPaused;
   showPlay();
@@ -1073,7 +1320,7 @@ function setPaused(to) {
     if (deck.on && settings?.beat.style !== 'off') deck.v = deck.bpm / 60 / deck.beats; // up to speed at once, so the beat starts with it
     alignBeat();
     deck.last = performance.now();
-    if (!photo) video.play().catch(() => {});
+    if (video.srcObject) video.play().catch(() => {});
   } else if (photo && deck.on) {
     deck.stopping = deck.v > 0 ? deck.v : 0; // the sound winds down with the record
   } else {
@@ -1192,7 +1439,7 @@ const deck = {
   },
 
   show() {
-    const here = this.on && !!(photo || video.srcObject);
+    const here = this.on && !!(photo || onCamera());
     $('scrub').hidden = !here;
     $('scrub').value = this.head;
     $('frame').classList.toggle('deck', here);
@@ -1378,11 +1625,13 @@ $('scan').onchange = (e) => {
   pickLine(Number(e.target.value));
 };
 
-async function start() {
-  if (video.srcObject) { // it's on: turn it off
+// asIs: a layer with a camera was opened, which doesn't start a stopped song.
+async function start(asIs) {
+  let turn = 0;
+  if (onCamera()) { // it's on: turn it off
     silence();
     showPhoto(board.canvas);
-    setPaused(true);
+    if (layers.length < 2) setPaused(true); // the other layers play on, and so does this one
     return;
   }
   $('start').disabled = true;
@@ -1391,17 +1640,22 @@ async function start() {
     if (!navigator.mediaDevices) throw new DOMException('', 'InsecureContext');
     wakeSynth();
     silence();
-    await openCamera();
+    const opening = openCamera();
+    turn = cameraTurn;
+    if (!await opening) return;
     deck.reset();
     adapted = false;
     suggested = '';
     cameraNote('');
     showTools();
     window.wires?.refresh();
-    paused = false;
+    if (asIs === true && paused) video.pause();
+    else if (paused) { paused = false; if (layers.length > 1) playLayers(); }
     showPlay();
+    window.layers?.draw();
     run();
   } catch (err) {
+    if (turn !== cameraTurn) return;
     fail({
       NotAllowedError: 'The camera is blocked. Allow it for this page in your browser, then try again.',
       NotFoundError: 'No camera found on this device. A photo works too.',
@@ -1415,7 +1669,7 @@ async function start() {
 
 function fail(message) {
   if (!crashed && !photo) showPhoto(board.canvas);
-  paused = true;
+  if (crashed || layers.length < 2) paused = true; // other layers play on
   showPlay();
   $('problem').textContent = message;
 }
@@ -1433,7 +1687,7 @@ function run() {
   nextPicture();
 }
 
-const onCamera = video.requestVideoFrameCallback
+const onFrame = video.requestVideoFrameCallback
   ? (fn) => video.requestVideoFrameCallback(fn)
   : (fn) => later(fn, 16);
 // The browser may stop reporting camera pictures while the page is covered or
@@ -1442,8 +1696,8 @@ const onPicture = (fn) => {
   if (photo) { later(fn, 20); return; }
   let done = false;
   const once = () => { if (!done) { done = true; fn(); } };
-  onCamera(once);
-  later(once, document.hidden ? 33 : 200);
+  onFrame(once);
+  later(once, document.hidden || song?.open || document.body.classList.contains('folded') ? 33 : 200);
 };
 let sentAt = 0;
 let pictureWaiting = false;
@@ -1542,9 +1796,152 @@ function draw(objects) {
   });
   renderSeen(objects);
 }
+
+// together draws every layer in one picture, for Master: photos and the camera
+// at the back, then what's drawn. ratio is for the number on each shape that
+// says whose it is; 0 leaves them out. It returns where the shapes are.
+const TAG = 14;
+// ranges writes layers' numbers short: 1–3, 5.
+const ranges = (ids) => [...new Set(ids)].sort((a, b) => a - b).reduce((runs, n) => {
+  const run = runs.at(-1);
+  if (run && run[1] === n - 1) run[1] = n; else runs.push([n, n]);
+  return runs;
+}, []).map(([a, b]) => (a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`)).join(', ');
+function together(g, w, h, ratio) {
+  g.globalAlpha = 1;
+  g.fillStyle = Board.BACKGROUND;
+  g.fillRect(0, 0, w, h);
+  const soloed = layers.some((l) => l.solo);
+  let backs = 0;
+  const parts = layers.map((l) => {
+    const on = l === front;
+    const from = on ? (onBoard() ? 'canvas' : photo ? 'photo' : 'camera') : l.from;
+    const pic = from === 'photo' ? (on ? photo : l.photo) : from === 'camera' && video.srcObject && video.videoWidth ? video : null;
+    const [pw, ph] = pic ? [pic.videoWidth || pic.width, pic.videoHeight || pic.height] : [Board.WIDTH, Board.HEIGHT];
+    const scale = Math.min(w / pw, h / ph);
+    const p = { l, on, from, pic, wide: pw * scale, high: ph * scale, dim: l.muted || (soloed && !l.solo) ? 0.25 : 1 };
+    [p.x, p.y] = [(w - p.wide) / 2, (h - p.high) / 2];
+    if (pic) {
+      g.save();
+      g.globalAlpha = p.dim * (backs++ ? 0.5 : 1);
+      g.translate(p.x, p.y);
+      if (from === 'camera' && mirrored) { g.translate(p.wide, 0); g.scale(-1, 1); }
+      g.drawImage(pic, 0, 0, p.wide, p.high);
+      g.restore();
+    }
+    return p;
+  });
+  const spots = [];
+  for (const p of parts) {
+    const { l, on, from } = p;
+    const drawing = from === 'canvas' ? (on ? board.shapes : l.drawing) : [];
+    const playing = paused ? [] : on ? drawn : l.now || [];
+    g.save();
+    g.translate(p.x, p.y);
+    g.globalAlpha = p.dim;
+    g.save();
+    g.scale(p.wide / Board.WIDTH, p.high / Board.HEIGHT);
+    for (const s of drawing) { g.fillStyle = Board.PAINTS[s.color]; g.fill(board.path(s)); }
+    g.restore();
+    trace(g, p.wide, p.high, ratio || 1, playing, on ? settings.colors : l.settings.colors);
+    g.restore();
+    const boxes = from === 'canvas' ? drawing.map((s) => [(s.x - s.w) / Board.WIDTH, (s.y - s.h) / Board.HEIGHT, 2 * s.w / Board.WIDTH, 2 * s.h / Board.HEIGHT])
+      : (from === 'camera' ? playing : (on ? photoObjects : l.photoObjects) || []).map((o) => o.box).sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 40);
+    for (const [x, y, bw, bh] of boxes) spots.push({ l, dim: p.dim, x: p.x + x * p.wide, y: p.y + y * p.high, w: bw * p.wide, h: bh * p.high });
+  }
+  const heads = new Map(); // where the lines are: they're only apart if some layers take longer to cross
+  for (const { l, on } of parts) if (on ? deck.on : l.beats) { const x = Math.round((on ? deck.head : headOf(l)) * w); const near = [...heads.keys()].find((k) => Math.abs(k - x) < w / 50); heads.set(near ?? x, [...(heads.get(near) || []), l.id]); }
+  for (const x of heads.keys()) {
+    g.fillStyle = 'rgb(0 0 0 / .5)';
+    g.fillRect(x - 2.5 * (ratio || 1), 0, 5 * (ratio || 1), h);
+    g.fillStyle = '#fff';
+    g.fillRect(x - (ratio || 1), 0, 2 * (ratio || 1), h);
+  }
+  if (!ratio) return spots;
+  // One small tag in the corner of each shape. Layers with the same shape in the
+  // same place share it, so copies read 1–5.
+  const tall = TAG * ratio;
+  g.font = `600 ${9.5 * ratio}px system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const tag = (text, x, y, dim) => { // x, y is its left top corner
+    const wide = g.measureText(text).width + 7 * ratio;
+    g.globalAlpha = dim;
+    g.fillStyle = 'rgb(12 14 20 / .72)';
+    g.beginPath();
+    g.roundRect(x, y, wide, tall, 3 * ratio);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.fillText(text, x + wide / 2, y + tall / 2 + 0.5 * ratio);
+    return wide;
+  };
+  const near = (a, b) => Math.abs(a - b) < 5 * ratio;
+  const groups = [];
+  for (const s of spots) {
+    const same = groups.find(([o]) => near(o.x, s.x) && near(o.y, s.y) && near(o.w, s.w) && near(o.h, s.h));
+    if (same) same.push(s); else groups.push([s]);
+  }
+  const put = [];
+  for (const of of groups) {
+    const text = ranges(of.map((s) => s.l.id));
+    const wide = g.measureText(text).width + 7 * ratio;
+    const pad = 2 * ratio;
+    const x = Math.max(pad, Math.min(w - wide - pad, of[0].x + pad));
+    let y = Math.max(pad, Math.min(h - tall - pad, of[0].y + pad));
+    while (y + 2 * tall < h && put.some((o) => x < o.x + o.wide && o.x < x + wide && Math.abs(o.y - y) < tall + ratio)) y += tall / 2;
+    const at = { x, y, wide, tall };
+    put.push(at);
+    for (const s of of) s.tag = at;
+    tag(text, x, y, Math.max(0.4, ...of.map((s) => s.dim)));
+  }
+  if (heads.size > 1) for (const [x, ids] of heads) tag(ranges(ids), x + 3 * ratio, h - tall - 2 * ratio, 1);
+  g.globalAlpha = 1;
+  return spots;
+}
+let spots = [];
+let showing = false;
+function showTogether() {
+  if (showing) return;
+  showing = true;
+  let last = 0;
+  const next = (now) => {
+    if (!song?.open) { showing = false; spots = []; return; }
+    requestAnimationFrame(next);
+    if (now - last < 30) return;
+    last = now;
+    const c = $('together');
+    const ratio = devicePixelRatio || 1;
+    c.width = c.clientWidth * ratio;
+    c.height = c.clientHeight * ratio;
+    if (c.width) spots = together(c.getContext('2d'), c.width, c.height, ratio);
+  };
+  requestAnimationFrame(next);
+}
+// A shape there opens its layer.
+$('together').onclick = (e) => {
+  const c = $('together');
+  const [x, y] = [e.offsetX / c.clientWidth * c.width, e.offsetY / c.clientHeight * c.height];
+  const at = spots.findLast(({ tag: t }) => t && x >= t.x && x <= t.x + t.wide && y >= t.y && y <= t.y + t.tall)
+    || spots.findLast((s) => x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h);
+  if (!at) return;
+  if (at.l === front) window.platform.layers.openSong(false); else window.platform.layers.select(at.l.id);
+};
+$('together').title = 'Click a shape to open its layer';
+
 // outline draws what's playing and the line; marks go in between.
 function outline(ctx, w, h, ratio, objects, marks) {
-  const rgb = new Map(settings.colors.map((c) => [c.name, c.rgb]));
+  trace(ctx, w, h, ratio, objects, settings.colors);
+  marks?.();
+  if (deck.on && (photo || video.srcObject)) {
+    const { head } = deck;
+    ctx.fillStyle = 'rgb(0 0 0 / .5)';
+    ctx.fillRect(head * w - 2.5 * ratio, 0, 5 * ratio, h);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(head * w - ratio, 0, 2 * ratio, h);
+  }
+}
+function trace(ctx, w, h, ratio, objects, colors) {
+  const rgb = new Map(colors.map((c) => [c.name, c.rgb]));
   ctx.lineJoin = 'round';
   for (const o of objects) {
     const [x, y, bw, bh] = o.box;
@@ -1566,14 +1963,6 @@ function outline(ctx, w, h, ratio, objects, marks) {
     ctx.strokeStyle = `rgb(${tint(0.45)} / ${o.sounding ? 1 : 0.8})`;
     ctx.stroke(line);
     ctx.shadowBlur = 0;
-  }
-  marks?.();
-  if (deck.on && (photo || video.srcObject)) {
-    const { head } = deck;
-    ctx.fillStyle = 'rgb(0 0 0 / .5)';
-    ctx.fillRect(head * w - 2.5 * ratio, 0, 5 * ratio, h);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(head * w - ratio, 0, 2 * ratio, h);
   }
 }
 
@@ -1658,6 +2047,7 @@ $('start').onclick = start;
 $('which-camera').onchange = async (e) => {
   silence();
   cameraId = e.target.value;
+  stopCamera(); // for every layer that plays it
   closeCamera();
   await start();
 };
@@ -1671,7 +2061,7 @@ function renderMute() {
   $('mute').setAttribute('aria-label', 'Mute');
   $('mute').setAttribute('aria-pressed', sound.muted);
   $('mute').title = sound.muted ? 'Unmute (M)' : 'Mute (M)';
-  for (const s of [synth, ...layers.filter((l) => l !== front).map((l) => l.synth)]) s?.out.gain.setTargetAtTime(loudness(), s.ctx.currentTime, 0.02);
+  for (const s of [synth, ...everyone().filter((l) => l !== front).map((l) => l.synth)]) s?.out.gain.setTargetAtTime(loudness(), s.ctx.currentTime, 0.02);
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) wake();
@@ -1743,7 +2133,7 @@ function restartSound() {
   const old = synth;
   synth = null;
   old.ctx.onstatechange = null;
-  for (const l of layers) l.synth = null;
+  for (const l of everyone()) l.synth = null;
   old.ctx.close().catch(() => {});
   wakeSynth();
   ask('POST', '/api/panic').catch(() => {});
@@ -2045,7 +2435,7 @@ ask('GET', '/api/settings').then(async (s) => {
   settings ||= s;
   showPhoto(board.canvas);
   while (!window.scenes || !window.sheet || !window.wires || !window.panel) await new Promise((r) => { setTimeout(r, 20); });
-  window.panel.use(settings);
+  window.panel.use(shown());
   await window.scenes.begin();
   await window.scenes.open();
   offerBack();
@@ -2067,5 +2457,5 @@ $('more-settings').after(el('<p id="legal" class="muted">© 2024–2026 <a href=
   dark.addEventListener('change', show);
   show();
 }
-DEV: window.platform.debug = { get master() { return master; }, get synth() { return synth; }, handlers, small, sound, deck, board, restartSound, get paused() { return paused; } }; // for tests and the console
+DEV: window.platform.debug = { spots: () => spots, get master() { return master; }, get synth() { return synth; }, handlers, small, sound, deck, board, restartSound, get paused() { return paused; } }; // for tests and the console
 })();

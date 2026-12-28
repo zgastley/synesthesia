@@ -78,6 +78,8 @@ function sides() {
     { id: 'chord', name: 'Next chord', single: true, socks: [output({ out: 'chord.next' }, 'Next chord')] },
     { id: 'beat', name: 'Beat', off: host.beatOff() && 'off', socks: ['beat.busy', 'beat.loudness', 'beat.swing', 'beat.glitch', 'beat.fill'].map((out) => output({ out }, host.label(out))) },
   ];
+  // For the whole song, what only it can change comes first.
+  if (host.scene().song) to.sort((a, b) => ['tempo', 'chord', 'beat', 'echo'].includes(b.id) - ['tempo', 'chord', 'beat', 'echo'].includes(a.id));
   return [from, to];
 }
 
@@ -309,7 +311,7 @@ function pulse(c) {
 }
 
 const TOUCH = matchMedia('(pointer: coarse)').matches;
-const HINT = TOUCH ? 'Tap a dot on each side to connect them, or drag between them. Tap a name to see everything it has. Tap a wire for its settings.' : 'Drag from dot to dot to connect. Drag a wire to move its nearest end, or click it for its settings. Drag a box to move it.';
+const HINT = TOUCH ? 'Tap a dot on each side to connect them, or drag between them. Tap a name to see everything it has. Tap a wire for its settings.' : 'Drag from dot to dot to connect, as many as you like from each. Drag a wire to move its nearest end or pull it off, or click it for its settings. Drag a box to move it.';
 const say = (...parts) => caption.replaceChildren(...(parts.length ? parts.flatMap((p) => [p, ' ']) : [HINT]));
 
 // hold says something on a phone where it can be seen, at the bottom of the screen.
@@ -408,7 +410,8 @@ function follow() {
 const shownDot = ({ sock, node }) => (sock.dot.offsetWidth ? sock.dot : node.el.querySelector('.head .jack'));
 
 function finish() {
-  const { side, sock, w, k, over } = drag;
+  const { side, w, k, over, head } = drag;
+  let { sock } = drag;
   stop();
   swallow(100);
   if (over?.cable) host.mix(over.cable.w, sock.def);
@@ -418,6 +421,15 @@ function finish() {
   } else if (w && !over) host.remove(w);
   else if (w && over.sock.key !== host.outText(w)) host.move(w, over.sock.def);
   else if (!w && over) {
+    // A box's own dot stands for the first thing it has. If that's wired to the
+    // other end already, it's for the next that isn't.
+    const free = (node, now) => {
+      const other = side === 'in' ? sock.key : over.sock.key;
+      const taken = (s) => list.some((x) => !x.plus?.length && host.source(x) === other && host.outText(x) === s.key);
+      return (taken(now) && node.more && node.socks.map((s) => ({ ...s, node })).find((s) => !taken(s))) || now;
+    };
+    if (side === 'in' && over.row?.matches('.head')) over.sock = free(over.node, over.sock);
+    else if (side === 'out' && head) sock = free(sock.node, sock);
     if (TOUCH) boast(`${nameOf(side === 'in' ? sock : over.sock)} → ${nameOf(side === 'in' ? over.sock : sock)} connected.`);
     host.connect(...(side === 'in' ? [sock.def, over.sock.def] : [over.sock.def, sock.def]));
     rest();
@@ -440,12 +452,9 @@ bay.addEventListener('pointerdown', (e) => {
   e.preventDefault(); // no selecting text
   if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
   const side = dot.closest('.patch-side').classList.contains('in') ? 'in' : 'out';
-  // A plugged-in end comes out, the wire being edited first.
-  const key = dot.dataset.key;
-  const at = (w) => (side === 'out' ? (host.outText(w) === key ? 0 : -1) : inputs(w).findIndex((i) => host.source(i) === key));
-  const plugged = dot.classList.contains('used') ? list.filter((w) => at(w) >= 0) : [];
-  const w = plugged.find((x) => x.line === host.editing()) || plugged.at(-1);
-  if (w) unplug(w, side, at(w), e).jack = [side, key]; else begin(side, key, e.clientX, e.clientY);
+  // A dot always starts a new wire, however many it has. To move or remove one
+  // that's there, drag the wire itself.
+  begin(side, dot.dataset.key, e.clientX, e.clientY).head = !!dot.closest('.head');
 });
 // A finger wobbles more than a mouse.
 const strayed = (e, x, y) => Math.hypot(e.clientX - x, e.clientY - y) > (e.pointerType === 'touch' ? 10 : 4);
@@ -486,8 +495,7 @@ window.addEventListener('pointerup', (e) => {
   if (drag.moved) { finish(); return; }
   // Just a click. On a wire that's for its settings; on a dot it picks up a new
   // wire, and the next click puts it down.
-  if (drag.w && !drag.jack) { drag = null; return; }
-  if (drag.jack) begin(...drag.jack, e.clientX, e.clientY);
+  if (drag.w) { drag = null; return; }
   drag.armed = true;
   lift();
 });
