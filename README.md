@@ -43,9 +43,13 @@ pick a color to repaint it. **Copy** adds another one a few beats along. **Lock 
 them still, so dragging anywhere pulls the line back and forth like a record.
 
 **Camera** plays whatever you hold up. Bright, solid colors in decent light work best. It looks
-for color, not hands or faces, so skin mostly gets missed. It will
-also play your orange wall. To stop that, click the orange square under the picture. Black, white and
+for color, not hands or faces. It will also play your orange wall. To stop that, click the orange square under the picture. Black, white and
 grays play too, so do the same if a shadow or a shirt gets in the way.
+
+**Teach** makes a color out of anything you tap in a photo or on camera. Press it, then tap your
+hand and it follows your hand. Your face is close to the same color, so keep it out of the picture
+or it plays too. **Only this** turns everything else down. What you teach gets its own row under
+**Sound**, where you can rename it or forget it, and its own name in wires. A layer can learn six.
 
 **Photo** plays a picture from your computer, and you can scratch that too.
 
@@ -66,9 +70,16 @@ your drawing and wires alone:
 | Chords | Each shape is a whole chord |
 | Drums | Big shapes thump, small ones tick |
 
-**Examples** are whole pieces, with a drawing and wires. They replace yours, and **Undo** goes
-back, through several if you've tried a few. In Record player, hold the picture and pull it back
-and forth, like a DJ with a record.
+**Examples** are whole pieces, with a drawing and wires. They open the canvas and replace yours,
+and **Undo** goes back, through several if you've tried a few. In Record player, hold the picture
+and pull it back and forth, like a DJ with a record.
+
+The **Camera** examples turn your camera on. Theremin plays higher on the right and louder at the
+top, and Dance floor has drums that get busier as you move. After you pick any example you can
+switch it to the canvas, camera or a photo.
+
+The **Layers** examples are several pictures at once, wired to each other. More on those
+[below](#layers).
 
 Tempo, key and chords are under **Music**, along with how long shapes play and whether notes
 wait for the beat. Turn on **Follow movement** beside the tempo and the music speeds up as things
@@ -174,15 +185,18 @@ wave(8) -> layer_1.brightness
 
 With more than one layer, wires to `tempo`, `chord.next` and the beat go in Master.
 
-For now a reload keeps only the layer you had open, and **Save this**, **Share** and **Code** are about
-that one too. Saving all of them together is next.
+To hear what layers are for, start from one of the four under **Layers**: Rain on the hills, Block
+party, Slow and fast, or Play along, which leaves a layer for your camera.
+
+Layers are still there after a reload, photos too. A camera stays off until you open its layer.
 
 ## Saving and sharing
 
-- **+ Save this** keeps a scene in your browser. Clear your browser data and it's gone.
-- **Share** copies a link with your sound, wires and drawing in it. Photos are left out.
+- **+ Save this** keeps a scene in your browser. With several layers, **+ Save this layer** keeps the
+  open one and **+ Save all layers** keeps the lot. Clear your browser data and they're gone.
+- **Share** copies a link with your sound, wires and drawing in it, for every layer. Photos are left out.
 - **Record** makes a video of the picture with its sound.
-- **</> Code → Save as a file** downloads everything except photos as text. **Open a file**, next to it,
+- **</> Code → Save as a file** downloads everything except photos as text, every layer included. **Open a file**, next to it,
   loads it again.
 
 ## Into Ableton or another DAW

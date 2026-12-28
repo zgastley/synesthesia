@@ -112,20 +112,21 @@ func TestWires(t *testing.T) {
 }
 
 func TestComingCloserKeepsPlaying(t *testing.T) {
+	upTo := func(most float64) func(string) float64 { return func(string) float64 { return most } }
 	near := func(area float64) scene.Frame {
 		side := int(1000 * math.Sqrt(area))
 		return scene.Frame{Width: 1000, Height: 1000, Blobs: []scene.Blob{{Color: "Red", Area: area * 1e6,
 			Rect: image.Rect(500-side/2, 500-side/2, 500+side/2, 500+side/2)}}}
 	}
 	playing := []track.Object{{Color: "Red", X: 0.5, Y: 0.5, Area: 0.07}}
-	if kept, _ := fitting(near(0.12), playing, 0.08); len(kept) != 1 {
+	if kept, _ := fitting(near(0.12), playing, upTo(0.08)); len(kept) != 1 {
 		t.Error("an object that comes closer should keep playing")
 	}
-	if kept, big := fitting(near(0.12), nil, 0.08); len(kept) != 0 || len(big) != 1 {
+	if kept, big := fitting(near(0.12), nil, upTo(0.08)); len(kept) != 0 || len(big) != 1 {
 		t.Error("something that starts out that big is background")
 	}
 	playing[0].Area = 0.01
-	if kept, _ := fitting(near(0.5), playing, 0.08); len(kept) != 0 {
+	if kept, _ := fitting(near(0.5), playing, upTo(0.08)); len(kept) != 0 {
 		t.Error("a small object doesn't turn into the wall behind it")
 	}
 }

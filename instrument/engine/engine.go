@@ -198,14 +198,14 @@ func (e *Engine) Process(f scene.Frame, now time.Time) {
 	if limits := [2]float64{s.Detection.MinArea, s.Detection.Most()}; limits != e.limits {
 		if was := e.limits; was != [2]float64{} {
 			dismissed = e.tracker.Dismiss(func(o track.Object) bool {
-				return limits[0] > was[0] && o.Area < limits[0] || (!e.Steady || e.Live) && limits[1] < was[1] && o.Area > limits[1]
+				return limits[0] > was[0] && o.Area < limits[0] || (!e.Steady || e.Live) && limits[1] < was[1] && o.Area > s.MostFor(o.Color)
 			})
 		}
 		e.limits = limits
 	}
 	var tooBig []string
 	if !e.Steady || e.Live {
-		f.Blobs, tooBig = fitting(f, e.tracker.Objects(), s.Detection.Most())
+		f.Blobs, tooBig = fitting(f, e.tracker.Objects(), s.MostFor)
 	}
 	events := append(dismissed, e.tracker.Update(f, cfg)...)
 	objects := e.tracker.Objects()
@@ -268,12 +268,12 @@ func (e *Engine) Conduct(now time.Time, objects []track.Object, whole []string) 
 	return wired
 }
 
-// fitting drops blobs bigger than most, unless they're a playing object that
+// fitting drops blobs bigger than most allows their color, unless they're a playing object that
 // has come closer: one of the same color, there already, that was near the
 // limit. It also reports which colors it dropped.
-func fitting(f scene.Frame, playing []track.Object, most float64) (kept []scene.Blob, tooBig []string) {
+func fitting(f scene.Frame, playing []track.Object, mostFor func(color string) float64) (kept []scene.Blob, tooBig []string) {
 	area := float64(max(f.Width*f.Height, 1))
-	grew := func(b scene.Blob) bool {
+	grew := func(b scene.Blob, most float64) bool {
 		if b.Area > settings.MaxTracked*area {
 			return false
 		}
@@ -286,7 +286,7 @@ func fitting(f scene.Frame, playing []track.Object, most float64) (kept []scene.
 		return false
 	}
 	for _, b := range f.Blobs {
-		if b.Area <= most*area || grew(b) {
+		if most := mostFor(b.Color); b.Area <= most*area || grew(b, most) {
 			kept = append(kept, b)
 		} else if !slices.Contains(tooBig, b.Color) {
 			tooBig = append(tooBig, b.Color)

@@ -67,6 +67,7 @@ const commands = {
   photo: (m) => chroma.photo(new Uint8Array(m.pixels), m.w, m.h, m.drawing),
   scan: (m) => objects(() => chroma.scan(m.from, m.to, m.speed, m.paused)),
   peek: (m) => postMessage({ type: 'peek', layer: front, at: m.at, isNew: m.isNew, ...JSON.parse(chroma.peek(m.at)) }),
+  learn: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.learn(new Uint8Array(m.pixels), m.w, m.h, m.x, m.y)) }),
   api: (m) => postMessage({ type: 'reply', id: m.id, ...JSON.parse(chroma.api(m.method, m.url, m.body || '')) }),
   // 0 is the song itself, which leads the rest.
   add: (m) => { chroma.add(m.id); behind.add(0).add(m.id); step(); },

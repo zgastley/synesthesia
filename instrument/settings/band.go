@@ -106,6 +106,9 @@ func (s *Settings) normalizeBand() {
 	roles := make(map[string]string, len(s.Colors))
 	for _, c := range s.Colors {
 		r := s.RoleOf(c.Name)
+		if _, ok := s.Band.Roles[c.Name]; !ok && c.Taught {
+			r = RoleLead // it's what they want to play with
+		}
 		if !isRole(r) {
 			r = RoleOff
 		}

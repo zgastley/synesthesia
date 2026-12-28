@@ -49,7 +49,9 @@ const MODES = {
 const every = (part) => Object.fromEntries(Object.keys(fresh.band.roles).map((n) => [n, part]));
 
 // Examples: a mode, a drawing (Board.EXAMPLES), wires, and anything else that
-// differs from the mode. a is the color its wires are about: cast on its own
+// differs from the mode. Picking one opens the canvas with its drawing, or the
+// camera if it's for that (from). After that the player can play it from
+// anything, which is what about and wires are told. a is the color its wires are about: cast on its own
 // drawing, or one that's in the picture.
 const EXAMPLES = {
   Moonrise: { mode: 'Drift', cast: 'Yellow', about: (camera) => (camera ? 'Lift things to make them louder. One color throws an echo.' : 'The hills swell as the line climbs them, and each star throws an echo.'),
@@ -91,6 +93,24 @@ ${camera ? 'any' : 'playhead'}.speed -> echo 0..0.6
 # Each time ${a} comes round
 ${a}.appears -> chord.next` },
 };
+Object.assign(EXAMPLES, {
+  Theremin: { from: 'camera', mode: 'Drift', cast: 'Orange', room: 'Night', about: (camera) => (camera ? 'Hold up something bright, or teach it your hand. Across is the note, up is louder, and a quick move throws an echo.' : 'Across is the note, higher is louder, and speed throws an echo. It’s made for the camera.'),
+    also: { beat: { style: 'off' }, tempo: { bpm: 80 } },
+    wires: (a, _, taught) => `# Higher is louder and brighter
+${taught ? a : 'any'}.height -> all.loudness 0.15..1
+${taught ? a : 'any'}.height -> all.brightness 0.2..0.9
+# A quick move throws an echo
+${taught ? a : 'any'}.speed -> echo 0.1..0.8` },
+  'Dance floor': { from: 'camera', mode: 'Band', cast: 'Orange', about: (camera) => (camera ? 'Move, and the drums move with you. Reach up to open the sound, and step into view for a drum fill.' : 'Faster is busier drums, and higher opens the sound. It’s made for the camera.'),
+    also: { tempo: { bpm: 108 }, beat: { style: 'boombap', busy: 0.4, swing: 0.2, level: 0.75 } },
+    wires: (a, _, taught) => `# The more you move, the busier the drums
+${taught ? a : 'any'}.speed -> beat.busy 0.2..1
+# Reach up to open the sound
+${taught ? a : 'any'}.height -> all.brightness 0.25..1
+# Come into view for a drum fill
+${a}.appears -> beat.fill` },
+});
+
 // Layer examples: several of the examples at once, each in its own layer, with
 // wires between them in Master. of is the example a layer starts from.
 const STACKS = {
@@ -195,7 +215,8 @@ const stocked = (stay) => {
 function capture({ settings, sound, scan } = platform.state()) {
   const s = {};
   for (const p of PARTS) s[p] = settings[p];
-  return structuredClone({ settings: s, room: sound.room, colors: sound.colors, kit: sound.kit, boxes: sound.boxes, levels: sound.levels, scan, cameraScan: sound.cameraScan, echo: sound.echo, space: sound.space, wear: sound.wear, shape: sound.shape, lock: !!sound.lock, off: settings.colors.filter((c) => !c.enabled).map((c) => c.name) });
+  return structuredClone({ settings: s, room: sound.room, colors: sound.colors, kit: sound.kit, boxes: sound.boxes, levels: sound.levels, scan, cameraScan: sound.cameraScan, echo: sound.echo, space: sound.space, wear: sound.wear, shape: sound.shape, lock: !!sound.lock, off: settings.colors.filter((c) => !c.enabled).map((c) => c.name),
+    ...(settings.colors.some((c) => c.taught) && { taught: settings.colors.filter((c) => c.taught).map(({ name, rgb, hsv_lower, hsv_upper, enabled }) => ({ name, rgb, hsv_lower, hsv_upper, enabled })) }) });
 }
 // The player's own scenes keep the drawing too, when there is one.
 // Notes written in the code go with them.
@@ -226,7 +247,7 @@ async function unpacked(stack) {
   const { colors } = platform.state().settings;
   return { front: stack.front, song: stack.song, layers: stack.layers.map((l) => {
     const { settings: its, ...sound } = l.scene;
-    const settings = { ...structuredClone(fresh), colors: structuredClone(colors) };
+    const settings = { ...structuredClone(fresh), colors: platform.withTaught(structuredClone(colors), sound.taught, true) };
     for (const p of PARTS) if (its && p in its) settings[p] = its[p];
     if (Array.isArray(sound.off)) for (const c of settings.colors) c.enabled = !sound.off.includes(c.name);
     const is = l.is && made(String(l.is.active)) ? l.is : null;
@@ -284,25 +305,27 @@ async function pick(name, all = false) {
   const keepWires = !all && sound.keepWires;
   const stay = own ? { wires: keepWires } : example(name) ? { wires: keepWires } : { wires: theirWires(), drawing: true, beat: !all && theirBeat() };
   if (example(name)) last = name.slice(3);
-  let scene = own ? mine[name.slice(5)] : await ready(name, stay);
+  const source = example(name) ? example(name).from || 'canvas' : undefined;
+  let scene = own ? mine[name.slice(5)] : await ready(name, stay, source);
   if (!own) mode = example(name)?.mode || name;
-  const its = own ? scene : await ready(name, { ...stay, beat: false, wires: !example(name) && stay.wires });
+  const its = own ? scene : await ready(name, { ...stay, beat: false, wires: !example(name) && stay.wires }, source);
   if (own && stay.wires) scene = { ...scene, boxes: undefined, settings: { ...scene.settings, wires } };
-  await apply(scene, name);
+  await apply(scene, name, name, false, source);
   if (!own) stocked(stay);
   kept = stay.wires && its.settings.wires !== wires ? { name, what: 'wires' } : stay.beat && JSON.stringify(its.settings.beat) !== JSON.stringify(beat) ? { name, what: 'beat' } : null;
   draw();
   platform.play();
 }
 
-async function apply(scene, name, song = name, link = false) {
+async function apply(scene, name, song = name, link = false, source = '') {
   kept = null;
   // Undo brings a drawing back only if this replaces it, on camera too.
   const { shapes, song: was } = platform.board();
   // Picking the same one twice changes nothing, so Undo still goes back to before the first.
   const redrawn = scene.drawing && platform.drawing() && JSON.stringify(scene.drawing) !== JSON.stringify(platform.drawing());
-  const again = !link && name === active && same() && !redrawn;
-  const from = { scene: { ...capture(), ...((scene.drawing || link) && { drawing: structuredClone(shapes) }) }, notes: window.sheet.notes(), name: active, song: was, shown: !!platform.drawing(), activeKey, activeDrawing, stock, stockBeat, last };
+  const at = platform.source();
+  const again = !link && name === active && same() && !redrawn && (!source || source === at.from);
+  const from = { scene: { ...capture(), ...((scene.drawing || link) && { drawing: structuredClone(shapes) }) }, notes: window.sheet.notes(), name: active, song: was, shown: !!platform.drawing(), source: at, activeKey, activeDrawing, stock, stockBeat, last };
   if (link && !guest) {
     guest = { ...from, scene: { ...from.scene, settings: complete().settings }, layer: platform.layers.front().id };
     befores = [];
@@ -310,8 +333,10 @@ async function apply(scene, name, song = name, link = false) {
   } else if (!again) befores = [...befores.slice(-29), from];
   if (!again) lost = active && !same() ? window.desk.diff(JSON.parse(activeKey), capture(), true) : null;
   await platform.applyScene(scene);
-  // On the camera or a photo, a scene changes the sound and leaves the picture.
-  if (scene.drawing && (platform.drawing() || link)) platform.openDrawing(scene.drawing, song);
+  // On the camera or a photo, a mode or the player's own scene changes the sound
+  // and leaves the picture. An example brings its own.
+  if (scene.drawing && (platform.drawing() || link || source === 'canvas')) platform.openDrawing(scene.drawing, song);
+  if (source) platform.toSource({ from: source });
   active = name;
   window.sheet.use(scene.notes);
   settle();
@@ -366,6 +391,7 @@ async function restore(b) {
   stockBeat = b.stockBeat ?? null;
   last = b.last ?? last;
   if (b.scene.drawing) platform.openDrawing(b.scene.drawing, b.song, b.shown);
+  if (b.source && b.source.from !== platform.source().from) platform.toSource(b.source);
   window.sheet.use(b.notes);
   ({ name: active, activeKey, activeDrawing } = b);
   if (active.startsWith('mine:') && !Object.hasOwn(mine, active.slice(5))) active = ''; // deleted since
@@ -373,21 +399,23 @@ async function restore(b) {
 }
 
 // ready makes up a mode or an example. stay says what is the player's own, and
-// stays: wires, beat or drawing.
-async function ready(name, stay) {
+// stays: wires, beat or drawing. source is what it's about to play from, if not
+// what's there.
+async function ready(name, stay, source = platform.source().from) {
   fresh ||= await platform.api('GET', '/api/fresh');
   const eg = example(name);
   const mode = eg ? MODES[eg.mode] : MODES[name];
   const now = platform.state();
-  const camera = !platform.photo();
-  const drawing = eg && platform.drawing() && !stay.drawing ? platform.exampleDrawing(name.slice(3)) : null;
+  const camera = source === 'camera';
+  const drawing = (eg && source === 'canvas' && !stay.drawing && platform.exampleDrawing(name.slice(3))) || null;
   const names = drawing ? biggest(drawing) : platform.inView();
   const settings = withChanges({ ...mode.set(names), ...eg?.also });
   if (stay.beat) settings.beat = structuredClone(now.settings.beat);
   // Wires stay with a mode, but an example's nobody has changed fit the picture.
   const from = eg || EXAMPLES[last];
-  const a = names.includes(from.cast) || !names.length ? from.cast : names[0];
-  settings.wires = stay.wires ? now.settings.wires : from.wires(window.wires.token(a), camera);
+  const own = camera && now.settings.colors.find((c) => c.taught && c.enabled)?.name; // what they taught it is what they'll play with
+  const a = own || (names.includes(from.cast) || !names.length ? from.cast : names[0]);
+  settings.wires = stay.wires ? now.settings.wires : from.wires(window.wires.token(a), camera, !!own);
   return { settings, room: eg?.room || mode.room, colors: {}, kit: now.sound.kit, levels: now.sound.levels, scan: eg?.scan || 16, lock: !!eg?.lock, ...(drawing && { drawing }) };
 }
 
@@ -405,12 +433,14 @@ function withChanges(changes) {
 async function pickStack(name) {
   fresh ||= await platform.api('GET', '/api/fresh');
   const { layers, song, wires } = STACKS[name];
+  const front = platform.layers.front(); // what the player has taught it is for the camera
+  const taught = platform.layers.list().flatMap((l) => (l === front ? platform.state().settings : l.settings).colors.filter((c) => c.taught)).filter((c, i, all) => all.findIndex((o) => o.name === c.name) === i);
   await putWhole({ front: 1, song: { wires, boxes: {}, code: '' }, layers: layers.map((l, i) => {
     const eg = EXAMPLES[l.of];
     const drawing = platform.exampleDrawing(l.of);
     const settings = withChanges({ ...MODES[eg.mode].set(biggest(drawing, true)), ...eg.also, ...song });
     settings.wires = l.wires ?? eg.wires(window.wires.token(eg.cast), l.from === 'camera');
-    return { id: i + 1, name: l.name, level: l.level ?? 1, from: l.from || 'canvas', mode: eg.mode, drawing, scene: { settings, room: l.room || eg.room || MODES[eg.mode].room, scan: l.scan || eg.scan || 16, lock: l.lock ?? !!eg.lock, off: [] } };
+    return { id: i + 1, name: l.name, level: l.level ?? 1, from: l.from || 'canvas', mode: eg.mode, drawing, scene: { settings, room: l.room || eg.room || MODES[eg.mode].room, scan: l.scan || eg.scan || 16, lock: l.lock ?? !!eg.lock, off: [], ...(l.from === 'camera' && { taught }) } };
   }) }, `eg:${name}`);
   platform.play();
 }
@@ -522,7 +552,8 @@ function draw() {
   const many = platform.layers.list().length > 1;
   $('scenes').replaceChildren(
     row('Modes', ...Object.keys(MODES).map((n) => chip(n, active === n || example(active)?.mode === n, MODES[n].about(camera), () => pick(n)))),
-    row('Examples', ...Object.keys(EXAMPLES).map((n) => chip(n, active === `eg:${n}`, EXAMPLES[n].about(camera), () => pick(`eg:${n}`)))),
+    row('Examples', ...Object.keys(EXAMPLES).filter((n) => !EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, `${EXAMPLES[n].from ? 'Turns your camera on. ' : ''}${EXAMPLES[n].about(!!EXAMPLES[n].from)}`, () => pick(`eg:${n}`)))),
+    row('Camera', ...Object.keys(EXAMPLES).filter((n) => EXAMPLES[n].from).map((n) => chip(n, active === `eg:${n}`, `${EXAMPLES[n].from ? 'Turns your camera on. ' : ''}${EXAMPLES[n].about(!EXAMPLES[n].from)}`, () => pick(`eg:${n}`)))),
     row('Layers', ...Object.keys(STACKS).map((n) => chip(n, whole === `eg:${n}`, `${STACKS[n].layers.length} layers at once. ${STACKS[n].about}`, () => pickStack(n)))),
     row('My scenes',
       ...Object.keys(mine).map((n) => chip(n, mine[n].stack ? whole === n : active === `mine:${n}`, mine[n].stack ? `Your scene, with ${mine[n].stack.layers.length} layers` : 'Your scene', () => pick(`mine:${n}`))),
@@ -725,6 +756,18 @@ async function open() {
     const got = JSON.parse(await unpack(code));
     if (got.stack) {
       if (!Array.isArray(got.stack.layers) || !got.stack.layers.length || !got.stack.layers.every((l) => l?.scene?.settings)) throw new Error('no layers');
+      const usual = platform.state().settings.colors.filter((c) => !c.taught);
+      const names = [];
+      const check = async (code, known, song) => {
+        if (code === undefined || code === '') return;
+        if (typeof code !== 'string' || (await platform.api('POST', '/api/wires', { code, names: known, song })).errors.length) throw new Error('bad wires');
+      };
+      for (const l of got.stack.layers.slice(0, platform.layers.most)) {
+        const its = platform.withTaught(usual, l.scene.taught, true).map((c) => c.name);
+        await check(l.scene.settings.wires, its);
+        names.push(String(l.name), ...its.map((n) => `${l.name}_${n}`));
+      }
+      await check(got.stack.song?.wires, names, true);
       const was = guest || { stack: JSON.parse(JSON.stringify(platform.stack.plainly())), whole, wholeKey };
       await putWhole(got.stack, '', true);
       befores = [];
@@ -736,10 +779,10 @@ async function open() {
     const settings = {};
     for (const p of PARTS) if (p in got.settings) settings[p] = got.settings[p];
     if (typeof settings.wires !== 'string') throw new Error('no wires');
-    const { errors } = await platform.api('POST', '/api/wires', { code: platform.ofLayer(settings.wires) });
+    const { errors } = await platform.api('POST', '/api/wires', { code: platform.ofLayer(settings.wires), names: platform.withTaught(platform.state().settings.colors, got.taught).map((c) => c.name) });
     if (errors.length) throw new Error('bad wires');
     const colors = Object.fromEntries(Object.entries(got.colors || {}).filter(([, v]) => typeof v === 'string'));
-    await apply({ settings, room: got.room, colors, kit: got.kit, boxes: got.boxes, levels: got.levels, scan: got.scan, cameraScan: got.cameraScan, echo: got.echo, space: got.space, wear: got.wear, shape: got.shape, lock: got.lock, off: got.off, drawing: got.drawing, notes: got.notes }, '', '', true);
+    await apply({ settings, room: got.room, colors, kit: got.kit, boxes: got.boxes, levels: got.levels, scan: got.scan, cameraScan: got.cameraScan, echo: got.echo, space: got.space, wear: got.wear, shape: got.shape, lock: got.lock, off: got.off, taught: got.taught, drawing: got.drawing, notes: got.notes }, '', '', true);
     showGuest(true);
   } catch {
     note.replaceChildren("That shared link is broken or incomplete, so your own sound is still here.");
@@ -747,7 +790,7 @@ async function open() {
 }
 
 // itsDrawing is the last example's drawing, for Start over.
-const itsDrawing = () => platform.exampleDrawing(last);
+const itsDrawing = () => platform.exampleDrawing(last) || platform.exampleDrawing('Moonrise');
 
 // swap changes which layer the scenes are about: it returns what was so, to give
 // back later.
@@ -776,5 +819,5 @@ function resumed() {
 // photos is every layer in something kept that may have one.
 const photos = () => [guest, gone?.scene, ...Object.values(mine)].flatMap((s) => (Array.isArray(s?.stack?.layers) ? s.stack.layers : []));
 
-window.scenes = { photos, putLayers, fresh: async () => (fresh ||= await platform.api('GET', '/api/fresh')), saveWhole, resumed, label, itsDrawing, swap, draw, open, begin, pictureChanged };
+window.scenes = { noticed: () => showGuest(), photos, putLayers, fresh: async () => (fresh ||= await platform.api('GET', '/api/fresh')), saveWhole, resumed, label, itsDrawing, swap, draw, open, begin, pictureChanged };
 })();

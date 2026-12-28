@@ -20,16 +20,20 @@ var (
 )
 
 const (
-	minLearnSat = 70   // below this a color is too close to gray to tell apart
-	minLearnVal = 45   // below this it's too close to black
-	maxCover    = 0.35 // a taught color matching more of the picture than this is background
-	sameHue     = 5    // hues this close (of 180) are the same color
+	minLearnSat = 45  // below this a color is too close to gray to tell apart
+	minLearnVal = 45  // below this it's too close to black
+	maxCover    = 0.5 // a taught color matching more of the picture than this is background
+	sameHue     = 5   // hues this close (of 180) are the same color
+	paleSat     = 120 // below this a color is pale, like skin, and strong ones aren't it
+	paleRoom    = 65  // how much stronger a pale color may look
+	// A taught thing, such as a hand, may fill this much of the picture.
+	taughtMost = settings.MaxTracked
 )
 
 // Learn makes a color from what's at (x, y) in an RGBA picture, so a player
 // can teach the instrument an object by tapping it. The color matches the
-// object's hue closely but allows for a lot of light and shade. Name, port
-// and role are left for the caller.
+// object's hue closely but allows for a lot of light and shade. Name and port
+// are left for the caller.
 func Learn(rgba []uint8, w, h, x, y int) (settings.Color, error) {
 	if w <= 0 || h <= 0 || len(rgba) < 4*w*h {
 		return settings.Color{}, ErrTooDark
@@ -58,11 +62,15 @@ func Learn(rgba []uint8, w, h, x, y int) (settings.Color, error) {
 	}
 	hue, spread := hueCenter(hues)
 	width := max(7, min(13, spread+5))
+	strongest := 255
+	if sat < paleSat {
+		strongest = sat + paleRoom
+	}
 	c := settings.Color{
-		Enabled: true, Method: "hsv",
+		Enabled: true, Method: "hsv", Taught: true, Largest: taughtMost,
 		RGB:      [3]int{median(red), median(green), median(blue)},
-		HSVLower: [3]int{wrapHue(hue - width), max(50, sat*45/100), max(35, val*35/100)},
-		HSVUpper: [3]int{wrapHue(hue + width), 255, 255},
+		HSVLower: [3]int{wrapHue(hue - width), max(28, sat/2), max(35, val*45/100)},
+		HSVUpper: [3]int{wrapHue(hue + width), strongest, 255},
 	}
 	if coverage(rgba, w, h, c) > maxCover {
 		return settings.Color{}, ErrEverywhere
@@ -70,48 +78,17 @@ func Learn(rgba []uint8, w, h, x, y int) (settings.Color, error) {
 	return c, nil
 }
 
-// Match returns the index of the color that c is a re-teaching of, or -1.
+// Match returns the index of the taught color that c is a re-teaching of, or -1.
 func Match(colors []settings.Color, c settings.Color) int {
 	for i, o := range colors {
-		if d := hueDiff(rangeCenter(o), rangeCenter(c)); d >= -sameHue && d <= sameHue {
+		if d := hueDiff(rangeCenter(o), rangeCenter(c)); o.Taught && d >= -sameHue && d <= sameHue && pale(o) == pale(c) {
 			return i
 		}
 	}
 	return -1
 }
 
-// Separate narrows c and its neighbors in place where their hues overlap, so
-// no pixel counts as two colors. Each keeps the hues nearer to it.
-func Separate(colors []settings.Color, c *settings.Color) {
-	for i := range colors {
-		o := &colors[i]
-		d := hueDiff(rangeCenter(*c), rangeCenter(*o)) // o is d further round than c
-		below, above := c, o
-		if d < 0 {
-			below, above = o, c
-		}
-		gap := hueDiff(below.HSVUpper[0], above.HSVLower[0])
-		if gap > 0 {
-			continue
-		}
-		mid := wrapHue(rangeCenter(*below) + hueDiff(rangeCenter(*below), rangeCenter(*above))/2)
-		below.HSVUpper[0], above.HSVLower[0] = mid, wrapHue(mid+1)
-	}
-}
-
-// HueName is a plain name for a color's hue.
-func HueName(c settings.Color) string {
-	h := rangeCenter(c)
-	for _, n := range []struct {
-		upTo int
-		name string
-	}{{7, "Red"}, {21, "Orange"}, {34, "Yellow"}, {80, "Green"}, {98, "Teal"}, {128, "Blue"}, {149, "Purple"}, {169, "Pink"}} {
-		if h <= n.upTo {
-			return n.name
-		}
-	}
-	return "Red"
-}
+func pale(c settings.Color) bool { return c.HSVUpper[1] < 255 }
 
 func coverage(rgba []uint8, w, h int, c settings.Color) float64 {
 	s := settings.Defaults()

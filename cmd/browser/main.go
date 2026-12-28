@@ -141,7 +141,7 @@ func goldIsYellow(colors []settings.Color) {
 
 // plain reports whether a color is black, white or a gray.
 func plain(c settings.Color) bool {
-	return max(c.RGB[0], c.RGB[1], c.RGB[2])-min(c.RGB[0], c.RGB[1], c.RGB[2]) < 40
+	return !c.Taught && max(c.RGB[0], c.RGB[1], c.RGB[2])-min(c.RGB[0], c.RGB[1], c.RGB[2]) < 40
 }
 
 // forBrowser turns off what a page can't do: follow another program's clock.
@@ -228,6 +228,23 @@ func under(f scene.Frame, from, to float64) scene.Frame {
 		}
 	}
 	return f
+}
+
+// learn makes a color of what's at (x, y) in a picture, for the page to add. Was
+// is the taught color it's another look at, if any.
+func (a *app) learn(px js.Value, w, h, x, y int) reply {
+	rgba := make([]uint8, 4*w*h)
+	js.CopyBytesToGo(rgba, px)
+	c, err := pixels.Learn(rgba, w, h, x, y)
+	if err != nil {
+		return reply{Error: err.Error()}
+	}
+	was := ""
+	colors := a.store.Get().Colors
+	if i := pixels.Match(colors, c); i >= 0 {
+		was = colors[i].Name
+	}
+	return reply{Body: map[string]any{"color": c, "was": was}}
 }
 
 // peek reports what's under a resting playhead (at < 0 = all of the photo).
@@ -466,6 +483,9 @@ func main() {
 		"scan": js.FuncOf(func(_ js.Value, v []js.Value) any {
 			a.eng.Paused = v[3].Truthy()
 			return a.scan(v[0].Float(), v[1].Float(), v[2].Float())
+		}),
+		"learn": js.FuncOf(func(_ js.Value, v []js.Value) any {
+			return toJSON(a.learn(v[0], v[1].Int(), v[2].Int(), v[3].Int(), v[4].Int()))
 		}),
 		"peek": js.FuncOf(func(_ js.Value, v []js.Value) any { return a.peek(v[0].Float()) }),
 		"api": js.FuncOf(func(_ js.Value, v []js.Value) any {

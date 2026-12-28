@@ -169,6 +169,7 @@ function write(w) {
 
 function editLine(line, text) {
   const lines = code.split('\n');
+  if (line > lines.length) return code; // the wires were replaced while its menu was open
   if (text === null) lines.splice(line - 1, 1);
   else {
     const note = lines[line - 1].indexOf('#');

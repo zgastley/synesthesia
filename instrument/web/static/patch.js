@@ -419,7 +419,7 @@ function follow() {
   }
 }
 // A socket that isn't showing is reached by its node's own dot.
-const shownDot = ({ sock, node }) => [sock.dot, node.el.querySelector('.head .jack')].find((d) => d.offsetWidth) || node.el.parentElement.closest('.node').querySelector('.head .jack');
+const shownDot = ({ sock, node }) => [sock.dot, node.el.querySelector('.head .jack')].find((d) => d.offsetWidth) || node.el.parentElement?.closest('.node')?.querySelector('.head .jack') || sock.dot;
 
 function finish() {
   const { side, w, k, over, head } = drag;
@@ -488,6 +488,7 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag || tap) return;
+  if (!bay.checkVisibility()) { stop(); return; } // the board went away from under it
   [drag.x, drag.y] = [e.clientX, e.clientY];
   if (!drag.moved && strayed(e, drag.x0, drag.y0)) {
     lift();
@@ -525,6 +526,7 @@ function putDown(e) {
 }
 window.addEventListener('pointerdown', (e) => {
   if (!drag?.armed) return;
+  if (!bay.checkVisibility()) { stop(); return; }
   e.stopPropagation();
   if (e.pointerType === 'touch') { tap = { x: e.clientX, y: e.clientY }; return; } // it may be a scroll, to reach the other end
   e.preventDefault();

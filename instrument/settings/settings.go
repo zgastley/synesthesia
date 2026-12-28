@@ -61,6 +61,13 @@ type Color struct {
 	Port   string `json:"port"`              // note output port
 	CCPort string `json:"cc_port,omitempty"` // effects port (milestone 3)
 	CC     int    `json:"cc,omitempty"`      // CC number (0 = none)
+
+	// Taught colors are ones the player showed the instrument. Where they
+	// overlap the others, they win.
+	Taught bool `json:"taught"`
+	// Largest is this color's own size limit, in place of Detection.MaxArea
+	// (0 = none of its own). A hand is far bigger than most things.
+	Largest float64 `json:"largest"`
 }
 
 // LAB holds perceptual color-matching parameters.
@@ -95,6 +102,17 @@ const MaxTracked = 0.6
 // Most is the size limit in use: MaxArea, or just above MinArea if that's been
 // set higher. Both stay as the player set them, so moving one back is enough.
 func (d Detection) Most() float64 { return max(d.MaxArea, d.MinArea*1.01) }
+
+// MostFor is the size limit for one color.
+func (s *Settings) MostFor(color string) float64 {
+	most := s.Detection.Most()
+	for i := range s.Colors {
+		if c := &s.Colors[i]; c.Name == color && c.Largest > 0 {
+			return max(c.Largest, most)
+		}
+	}
+	return most
+}
 
 // Play controls note behavior.
 type Play struct {
@@ -244,8 +262,8 @@ func (s Settings) Clone() Settings {
 
 // MaxColors and maxName bound what a file from someone else can ask for.
 const (
-	MaxColors = 96 // Master lists eight layers' (browser/platform.js)
-	maxName   = 80 // bytes
+	MaxColors = 160 // Master lists eight layers' (browser/platform.js)
+	maxName   = 80  // bytes
 )
 
 // short cuts a name that's far too long to be one, between letters.
@@ -328,6 +346,7 @@ func (s *Settings) Normalize() {
 			clampI(&c.HSVUpper[j], 0, most)
 			clampF(&c.LAB.Target[j], -300, 300)
 		}
+		clampF(&c.Largest, 0, MaxTracked)
 		clampF(&c.LAB.DeltaE, 0, 300)
 		clampF(&c.LAB.LightnessWeight, 0, 300)
 		switch c.Method {

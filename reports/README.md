@@ -103,4 +103,9 @@ headers: `python3 browser/serve.py dist/site-test 18091`.
 - `master-boxes.mjs` wires layers and their colors in Master's patch bay, with a mouse and a finger
 - `layers-camera.mjs` plays a camera layer over a drawn one: it needs `cam.mjpeg` in WORK
 - `two-windows.mjs` saves scenes from two windows and checks that none is lost
+- `stack.mjs` reloads, saves, shares and undoes a stack of layers with a photo in it
+- `stack-code.mjs` writes every layer as text, pastes it back, and makes mistakes in it
+- `layer-examples.mjs` plays each of the layer examples and checks that every layer sounds
+- `example-sources.mjs` picks examples from the camera and the canvas, and goes back with Undo: it needs `cam.mjpeg` in WORK
+- `teach.mjs` teaches it a color from a photo, names it, wires it, forgets it and brings it back
 - `grays.mjs` checks that black, white and grays play, and that a photo's background doesn't

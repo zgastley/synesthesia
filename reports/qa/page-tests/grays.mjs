@@ -23,7 +23,7 @@ try{
  got=await photo('#101010',[['#f5f5f5',60,80,80,80],...G.slice(1)]);ok('on black: white and the grays, not the black',got==='Dark_Gray,Light_Gray,Red,White',got);
  got=await photo('#e02030',[['#f5f5f5',60,80,80,80]]);ok('a red picture is still red',got==='Red,White',got);
  // settings from before
- const set=async(edit,flag)=>{await ev(`(async()=>{window.panel.use(await platform.api('PATCH','/api/settings',{colors:platform.state().settings.colors.map(c=>({...c,enabled:(${edit})(c.name)}))}))})()`);await sleep(1200);if(!flag)await ev(`localStorage.removeItem('synesthesia-grays')`);await cdp('Page.reload');await sleep(2200);return (await grays()).join()};
+ const set=async(edit,flag)=>{await ev(`(async()=>{window.panel.use(await platform.api('PATCH','/api/settings',{colors:platform.state().settings.colors.map(c=>({...c,enabled:(${edit})(c.name)}))}))})()`);await sleep(1200);if(!flag)await ev(`localStorage.removeItem('synesthesia-grays');localStorage.removeItem('synesthesia-stack')`);await cdp('Page.reload');await sleep(2200);return (await grays()).join()};
  ok('old settings that had them all off get them',await set(`n=>!${JSON.stringify(PLAIN)}.includes(n)`,false)==='true,true,true,true');
  ok('once: turned off after that, they stay off',await set(`n=>!${JSON.stringify(PLAIN)}.includes(n)`,true)==='false,false,false,false');
  ok('old settings with some on are left alone',(await set(`n=>n!=='Black'&&n!=='White'`,false)).split(',').filter(x=>x==='true').length===2);

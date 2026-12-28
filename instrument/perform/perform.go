@@ -530,7 +530,7 @@ func areaOctave(s *settings.Settings, o track.Object) int {
 // The detectable range can span 1000× (a fingertip to most of the frame); on
 // a linear scale nearly everything would sit at the bottom.
 func sizeFraction(s *settings.Settings, o track.Object) float64 {
-	lo, hi := s.Detection.MinArea, s.Detection.Most()
+	lo, hi := s.Detection.MinArea, s.MostFor(o.Color)
 	if hi <= lo || lo <= 0 || o.Area <= 0 {
 		return 1
 	}

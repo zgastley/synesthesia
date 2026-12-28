@@ -68,12 +68,12 @@ let nextId = 0;
 let crashed = '';
 
 const askSong = (method, url, body) => ask(method, url, body, 'song');
-function ask(method, url, body, type = 'api') {
+function ask(method, url, body, type = 'api', more = {}) {
   if (crashed) return Promise.reject(new Error(crashed));
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     waiting.set(id, { resolve, reject });
-    worker.postMessage({ type, id, method, url, body: body && JSON.stringify(body) });
+    worker.postMessage({ type, id, method, url, body: body && JSON.stringify(body), ...more });
   });
 }
 
@@ -167,7 +167,7 @@ worker.onmessage = ({ data }) => handlers[data.type](data);
 worker.onerror = () => handlers.crash({ error: "The instrument couldn't load." });
 // Black, white and grays used to start out off. Settings from then that never
 // touched them get them once; after that they're the player's to turn off.
-const isPlain = (c) => Math.max(...c.rgb) - Math.min(...c.rgb) < 40;
+const isPlain = (c) => !c.taught && Math.max(...c.rgb) - Math.min(...c.rgb) < 40;
 function withGrays(saved) {
   if (store.get('synesthesia-grays')) return saved;
   store.set('synesthesia-grays', '1');
@@ -302,10 +302,10 @@ window.platform = {
   stack: { now: snapshot, plainly: () => plainly(snapshot()), put: (stack, quietly) => settled().then(() => queue(() => putStack(stack, quietly))), restore: restoreStack, freshSound: () => cleanSound({}), changed: keepStack,
     putNow: (stack, quietly) => queue(() => putStack(stack, quietly)) }, // for the code, which settled waits for
   applyScene(scene) { return queue(() => this.putScene(scene)); },
-  async putScene({ settings: { ...next }, room, colors, scan, cameraScan, echo = 1, space = 1, wear = 1, shape = 1, kit = '', boxes, levels = {}, lock = false, off }) {
+  async putScene({ settings: { ...next }, room, colors, scan, cameraScan, echo = 1, space = 1, wear = 1, shape = 1, kit = '', boxes, levels = {}, lock = false, off, taught }) {
     document.activeElement?.blur(); // a control being held keeps its own value otherwise
     await window.panel.flush();
-    if (Array.isArray(off)) next.colors = settings.colors.map((c) => ({ ...c, enabled: !off.includes(c.name) }));
+    if (Array.isArray(off)) next.colors = withTaught(settings.colors, taught).map((c) => ({ ...c, enabled: !off.includes(c.name) }));
     await ask('POST', '/api/panic');
     if (sound.keepTempo) delete next.tempo;
     next.beat = { glitch: 0, glitch_kind: 'mix', ...(next.beat || { style: 'off' }) }; // from before there were glitches, or beats
@@ -397,6 +397,19 @@ window.platform = {
     outline(g, iw, ih, iw / (overlay.clientWidth || iw), drawn || []);
     g.restore();
   },
+  // source is what the open layer plays, and toSource goes there.
+  source: () => ({ from: onBoard() ? 'canvas' : photo ? 'photo' : 'camera', picture: onBoard() ? null : photo }),
+  toSource({ from, picture }) {
+    if (from === 'camera') { if (!onCamera() && !isOpening()) start(); return; }
+    if (isOpening()) { cameraTurn++; showTools(); }
+    if (from === 'canvas') { $('draw').onclick(); return; }
+    if (!picture?.width || photo === picture) return;
+    const wasPaused = paused;
+    if (onCamera()) silence();
+    showPhoto(picture);
+    paused = wasPaused;
+    showPlay();
+  },
   exampleDrawing: (name) => structuredClone(Board.EXAMPLES[name]),
   // plainDrawing: nobody made what's on the canvas, or there's nothing on it.
   plainDrawing() {
@@ -432,6 +445,7 @@ const stage = el(`
         <canvas id="photo" hidden></canvas>
         <canvas id="overlay"></canvas>
         <canvas id="together" role="img" aria-label="Every layer’s shapes, each with its layer’s number"></canvas>
+        <p id="teach-hint" role="status" hidden></p>
         <button id="big-play" type="button" aria-label="Play"><span></span></button>
       </div></div>
       <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Playhead" hidden>
@@ -451,6 +465,7 @@ const stage = el(`
         <button id="start" class="btn" type="button">Camera</button>
         <button id="open-photo" class="btn open-photo" type="button">Photo</button>
       </span>
+      <button id="teach" class="btn" type="button" title="Tap something in the picture, like your hand, to make it a color of its own" hidden>Teach</button>
       <select id="which-camera" aria-label="Camera" hidden></select>
       <span id="beat-here"></span>
       <input id="photo-file" type="file" accept="image/*" hidden>
@@ -952,7 +967,8 @@ const words = (text, fn) => text.split('\n').map((line) => {
   const arrow = wire.indexOf('->');
   return wire.replace(/(?<![.\p{L}\p{N}_])[\p{L}\p{N}_]+(?=\s*[.,)])/gu, (w, i) => (/^\d+$/.test(w) ? w : fn(w.toLowerCase(), arrow >= 0 && i > arrow) ?? w)) + (at < 0 ? '' : line.slice(at));
 }).join('\n');
-// without is Master's wires less those about a layer, with the notes right above them.
+// without is Master's wires less those about a layer, with the notes right above
+// them, or a layer's less those about a color.
 function without(l, text) {
   const its = token(l.name);
   const [left, notes] = [[], []];
@@ -987,9 +1003,9 @@ async function songColors() {
     return [{ ...set.colors[0], name: l.name, port: `${l.id}/`, rgb: [150, 158, 175], enabled: true },
       ...set.colors.map((c) => ({ ...c, name: named(l, c.name), port: `${l.id}/${c.name}`, enabled: c.enabled && seen.includes(c.name) })).filter((c) => c.enabled || used.has(token(c.name)))];
   });
-  if (all.length > 96) { // as many as it takes: whole layers and what's wired come first
+  if (all.length > 160) { // as many as it takes: whole layers and what's wired come first
     const first = (c) => c.port.endsWith('/') || used.has(token(c.name));
-    const keep = new Set([...all.filter(first), ...all.filter((c) => !first(c))].slice(0, 96));
+    const keep = new Set([...all.filter(first), ...all.filter((c) => !first(c))].slice(0, 160));
     all = all.filter((c) => keep.has(c));
   }
   const told = JSON.stringify(all);
@@ -1252,10 +1268,10 @@ function sendBehind(l) {
   worker.postMessage({ type: 'picture', layer: l.id, pixels, w, h, drawing: l.from !== 'photo' }, [pixels]);
 }
 // pixelsOf is a picture at the size it's looked at ("Detail" in the panel).
-function pixelsOf(picture, detail) {
-  const scale = Math.min(1, (detail || 1280) / Math.max(picture.width, picture.height));
-  small.width = Math.max(1, Math.round(picture.width * scale));
-  small.height = Math.max(1, Math.round(picture.height * scale));
+function pixelsOf(picture, detail, width = picture.width, height = picture.height) {
+  const scale = Math.min(1, (detail || 1280) / Math.max(width, height));
+  small.width = Math.max(1, Math.round(width * scale));
+  small.height = Math.max(1, Math.round(height * scale));
   smallCtx.setTransform(1, 0, 0, 1, 0, 0);
   smallCtx.fillStyle = '#fff'; // behind see-through PNGs
   smallCtx.fillRect(0, 0, small.width, small.height);
@@ -1482,6 +1498,8 @@ function showTools() {
   $('tools').hidden = !onBoard();
   for (const [id, on] of [['draw', onBoard()], ['start', onCamera() || isOpening()], ['open-photo', !!photo && !onBoard()]]) $(id).setAttribute('aria-pressed', on);
   $('frame').classList.toggle('board', onBoard());
+  $('teach').hidden = !canTeach();
+  if (teaching && !canTeach()) teach(false);
   window.desk?.draw();
   if (!onBoard()) return;
   if (board.current) brush = board.current.color;
@@ -1885,6 +1903,7 @@ const DOUBLE = matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-
   };
   overlay.onpointerdown = (e) => {
     if (!e.isPrimary) return; // a second finger
+    if (teaching) return; // it's a tap, below
     if (onBoard() && !sound.lock) {
       const held = board.press(...spot(e));
       showTools();
@@ -2527,12 +2546,185 @@ function restartSound() {
 // ---- sounds ----
 
 const colorOf = (port, set = settings) => set.colors.find((c) => c.port === port)?.name || port;
+// A color with no sound of its own in a room, because the player taught it, goes
+// with the usual one nearest it.
+function nearest(name, set = settings) {
+  const c = set.colors.find((x) => x.name === name);
+  if (!c?.taught) return name;
+  const mid = ({ hsv_lower: [a], hsv_upper: [b] }) => (a + ((b - a + 180) % 180) / 2) % 180;
+  const off = (o) => { const d = Math.abs(mid(o) - mid(c)); return Math.min(d, 180 - d); };
+  return set.colors.filter((o) => !o.taught && !isPlain(o)).sort((a, b) => off(a) - off(b))[0]?.name || name;
+}
 const roleOf = (color, set = settings) => (set.arrangement === 'band' ? set.band.roles[color] || 'off' : '');
 const soundFor = (port, of = { settings, sound, synth }) => { // of: a layer
   if (port === of.settings.beat.port) return of.sound.kit || ROOMS[(of !== song ? of : layers[0] === front ? { sound } : layers[0]).sound.room].sounds.drum; // the first layer's, with several
   const color = colorOf(port, of.settings);
-  return of.synth.sound(color, roleOf(color, of.settings), of.sound.colors[color]);
+  return of.synth.sound(nearest(color, of.settings), roleOf(color, of.settings), of.sound.colors[color]);
 };
+
+// ---- colors the player teaches ----
+// Teach, then a tap on something in the picture, makes a color of it.
+
+const MOST_TAUGHT = 6; // in a layer
+let teaching = false;
+const canTeach = () => !!settings && !song?.open && !onBoard() && !!(photo || (video.srcObject && video.videoWidth));
+function teach(on, say = 'Tap what you want to play with, like your hand') {
+  teaching = on;
+  $('teach').setAttribute('aria-pressed', on);
+  $('teach').textContent = on ? 'Cancel' : 'Teach';
+  $('frame').classList.toggle('teaching', on);
+  $('teach-hint').hidden = !on;
+  $('teach-hint').textContent = say;
+}
+$('teach').onclick = () => {
+  $('teach').blur();
+  if (!teaching && settings.colors.filter((c) => c.taught).length >= MOST_TAUGHT) { tell(`A layer can learn ${MOST_TAUGHT} colors. Forget one under Sound first.`); return; }
+  teach(!teaching);
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && teaching) teach(false); });
+overlay.addEventListener('click', (e) => { if (teaching) { e.stopPropagation(); learn(e); } });
+async function learn(e) {
+  const r = overlay.getBoundingClientRect();
+  let x = (e.clientX - r.left) / r.width;
+  if (!photo && mirrored) x = 1 - x;
+  const { pixels, w, h } = photo ? pixelsOf(photo, 640) : pixelsOf(video, 640, video.videoWidth, video.videoHeight);
+  const layer = front;
+  let got;
+  try {
+    got = await ask('LEARN', '', undefined, 'learn', { pixels, w, h, x: Math.floor(x * w), y: Math.floor((e.clientY - r.top) / r.height * h) });
+  } catch (err) {
+    teach(true, err.message);
+    return;
+  }
+  if (!teaching || front !== layer) return;
+  teach(false);
+  let name = got.was;
+  if (!name) for (let n = 1; !name || settings.colors.some((c) => token(c.name) === token(name)); n++) name = n > 1 ? `My_color_${n}` : 'My_color';
+  const color = { ...got.color, name, port: name };
+  const colors = got.was ? settings.colors.map((c) => (c.name === name ? { ...c, ...color, port: c.port } : c)) : [...settings.colors, color];
+  await setColors({ colors });
+  await window.scenes.pictureChanged(); // an example nobody has changed follows it
+  if (got.was) { tell(`Took another look at ${name.replace(/_/g, ' ')}.`); return; }
+  tell('Learned it. It has its own row under Sound, and you can wire it.', ['Only this', () => { setSolo([name]); renderSounds(); }], ['Name it', () => {
+    $('colors-card').open = true;
+    const b = $('color-sounds').querySelector(`[data-color="${CSS.escape(name)}"] .name`);
+    b?.scrollIntoView({ block: 'nearest' });
+    b?.click();
+  }]);
+}
+// setColors changes which colors there are, and has the picture looked at again.
+async function setColors(patch) {
+  window.panel.use(await window.platform.api('PATCH', '/api/settings', patch));
+  if (photo) worker.postMessage({ type: 'peek', at: -1 });
+  deck.peeked = null;
+  await songColors();
+  renderSounds();
+  mix();
+  window.scenes?.draw();
+}
+// tell says something above the picture for a while, with buttons for what
+// there is to do about it.
+function tell(text, ...todo) {
+  const box = $('notice');
+  box.replaceChildren(text, ...todo.flatMap(([label, fn]) => [' ', Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: label, onclick: () => { box.hidden = true; fn(); } })]));
+  box.hidden = false;
+  clearTimeout(box.timer);
+  box.timer = setTimeout(() => window.scenes.noticed(), 9000);
+}
+// nameable makes a taught color's name a button, to change it.
+function nameable(row, c) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'name', title: 'Rename it', textContent: c.name.replace(/_/g, ' ') });
+  row.querySelector('.name').replaceWith(b);
+  b.onclick = () => {
+    const box = Object.assign(document.createElement('input'), { className: 'name', value: b.textContent, maxLength: 20 });
+    box.setAttribute('aria-label', 'Name');
+    let done = false;
+    const end = async (keep) => {
+      if (done) return;
+      done = true;
+      const why = keep ? await renameColor(c.name, box.value) : '';
+      if (why) tell(why);
+      renderSounds();
+    };
+    box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
+    box.onblur = () => end(true);
+    b.replaceWith(box);
+    box.focus();
+    box.select();
+  };
+}
+const inSong = (l, color) => token(named(l, color));
+async function renameColor(from, to) {
+  to = to.trim().replace(/[\s-]+/g, '_');
+  if (!to || to === from) return '';
+  const t = token(to);
+  if (!/^[\p{L}\p{N}_]{1,20}$/u.test(to) || !/^[\p{L}\p{N}_]+$/u.test(t) || !/\p{L}/u.test(to)) return 'Names are up to 20 letters and numbers, with at least one letter.';
+  if (RESERVED.includes(t)) return `“${to}” means something else in wires.`;
+  if (settings.colors.some((c) => c.name !== from && token(c.name) === t) || layers.some((l) => token(l.name) === t)) return `There’s already a “${to.replace(/_/g, ' ')}”.`;
+  const was = token(from);
+  for (const o of [sound.colors, sound.levels]) if (from in o) { o[to] = o[from]; delete o[from]; }
+  sound.boxes = Object.fromEntries(Object.entries(sound.boxes).map(([k, v]) => [k.replace(/^(in|out) (.+)$/, (all, side, id) => (token(id) === was ? `${side} ${t}` : all)), v]));
+  saveSound();
+  await window.panel.flush();
+  if (song) { // before its colors go by the new name
+    const [a, b] = [inSong(front, from), inSong(front, to)];
+    const next = words(song.wires, (w) => (w === a ? b : null));
+    if (next !== song.wires) { Object.assign(song, { wires: next, code: '' }); toldColors = ''; }
+  }
+  await setColors({
+    colors: settings.colors.map((c) => (c.name === from ? { ...c, name: to, port: c.port === from ? to : c.port } : c)),
+    wires: words(settings.wires || '', (w) => (w === was ? t : null)), band: { roles: { [to]: settings.band.roles[from] } },
+  });
+  if (song) await askSong('PATCH', '/api/settings', { wires: song.wires });
+  return '';
+}
+// forget takes a taught color away, with its wires.
+async function forget(name) {
+  await window.panel.flush();
+  const layer = front;
+  const before = { colors: settings.colors, wires: settings.wires || '', role: settings.band.roles[name], own: sound.colors[name], level: sound.levels[name], song: song?.wires };
+  const wires = without({ name }, before.wires);
+  if (song) {
+    const next = without({ name: named(front, name) }, song.wires);
+    if (next !== song.wires) { Object.assign(song, { wires: next, code: '' }); await askSong('PATCH', '/api/settings', { wires: next }); }
+  }
+  const after = song?.wires;
+  delete sound.colors[name];
+  delete sound.levels[name];
+  saveSound();
+  if (solo.includes(name)) setSolo(solo.filter((n) => n !== name));
+  await setColors({ colors: before.colors.filter((c) => c.name !== name), wires });
+  tell(`Forgot ${name.replace(/_/g, ' ')}${wires !== before.wires || after !== before.song ? ', and the wires that used it' : ''}.`, ['Undo', async () => {
+    if (front !== layer || settings.colors.some((c) => c.name === name)) return;
+    if (before.own) sound.colors[name] = before.own;
+    if (before.level !== undefined) sound.levels[name] = before.level;
+    saveSound();
+    await setColors({ colors: [...settings.colors, before.colors.find((c) => c.name === name)], band: { roles: { [name]: before.role } }, ...((settings.wires || '') === wires && { wires: before.wires }) });
+    if (song && song.wires === after && after !== before.song) {
+      Object.assign(song, { wires: before.song, code: '' });
+      toldColors = '';
+      await songColors();
+      await askSong('PATCH', '/api/settings', { wires: song.wires });
+    }
+  }]);
+}
+// withTaught adds the taught colors that came with a scene. The player's own by
+// the same name stay as they are: they're in this light.
+function withTaught(colors, taught, over = false) {
+  const more = cleanTaught(taught);
+  const had = over ? colors.filter((c) => !c.taught) : colors;
+  return [...had, ...more.filter((c) => !had.some((o) => token(o.name) === token(c.name)))].slice(0, colors.filter((c) => !c.taught).length + MOST_TAUGHT);
+}
+function cleanTaught(taught) {
+  const three = (v, most) => (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? v.map((n, i) => Math.round(Math.max(0, Math.min(most[i], n)))) : null);
+  return (Array.isArray(taught) ? taught : []).slice(0, MOST_TAUGHT).flatMap((c) => {
+    const [rgb, lo, hi] = [three(c?.rgb, [255, 255, 255]), three(c?.hsv_lower, [180, 255, 255]), three(c?.hsv_upper, [180, 255, 255])];
+    const name = String(c?.name || '');
+    if (!rgb || !lo || !hi || !/^[\p{L}\p{N}_]{1,20}$/u.test(name) || !/\p{L}/u.test(name) || RESERVED.includes(token(name))) return [];
+    return [{ ...structuredClone(settings.colors[0]), name, port: name, rgb, hsv_lower: lo, hsv_upper: hi, method: 'hsv', enabled: c.enabled !== false, taught: true, largest: 0.6, cc: 0, cc_port: '' }];
+  });
+}
+window.platform.withTaught = withTaught;
 
 // ---- mixer ----
 
@@ -2667,6 +2859,7 @@ function renderSounds() {
     row.classList.toggle('off', !c.enabled);
     row.prepend(square(c, c.enabled ? 'Turn off' : 'Turn on'));
     row.querySelector('.name').textContent = c.name.replace(/_/g, ' ');
+    if (c.taught) nameable(row, c);
     const role = roleOf(c.name);
     if (band) {
       const part = document.createElement('select');
@@ -2681,7 +2874,7 @@ function renderSounds() {
     }
     const pick = document.createElement('select');
     pick.setAttribute('aria-label', `${c.name} sound`);
-    const auto = role === 'off' ? '' : role ? ROOMS[sound.room].sounds[role] : ROOMS[sound.room].colors[c.name] || 'glow';
+    const auto = role === 'off' ? '' : role ? ROOMS[sound.room].sounds[role] : ROOMS[sound.room].colors[nearest(c.name)] || 'glow';
     pick.append(groupOf(`Goes with ${sound.room}`, [new Option(auto ? SOUND_NAMES[auto] : 'Silent', '')]),
       ...Object.entries(FAMILIES).map(([label, { sounds }]) => groupOf(label, sounds.map((id) => new Option(SOUND_NAMES[id], id)))));
     pick.value = sound.colors[c.name] || '';
@@ -2711,6 +2904,13 @@ function renderSounds() {
       if (sound.output === 'midi') ask('POST', '/api/panic').catch(() => {}); // ends what's hushed, and starts the rest again
     };
     row.append(only);
+    if (c.taught) {
+      const gone = el('<button class="forget" type="button">×</button>');
+      gone.title = `Forget ${c.name.replace(/_/g, ' ')}`;
+      gone.setAttribute('aria-label', gone.title);
+      gone.onclick = () => forget(c.name);
+      row.append(gone);
+    }
     return row;
   }));
   if (at) box.querySelector(`[data-color="${at.closest('[data-color]').dataset.color}"] button${at.matches('.solo') ? '.solo' : ''}`)?.focus({ focusVisible: at.matches(':focus-visible') });

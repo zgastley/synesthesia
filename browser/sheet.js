@@ -62,6 +62,7 @@ const lab = {
   read: (t) => { const n = t.split(/[\s,]+/).map(Number); return n.length === 5 && n.every((x, i) => Number.isFinite(x) && Math.abs(x) <= 300 && (i < 3 || x >= 0)) ? n : undefined; },
   takes: 'five numbers: L, a, b, how far off still counts, and how much lightness matters',
 };
+const looks = { ...numbers(255, 255, 255), takes: 'how the color you taught looks: red, green and blue, like 230 180 150' };
 const steps = {
   show: (v) => v || 'none',
   read: (t) => (/^none$/i.test(t) ? '' : t.length <= 160 && /^[xogr.\-\s|]+$/i.test(t) ? t.toLowerCase() : undefined),
@@ -189,6 +190,7 @@ function sections(s) {
       frames_to_stop: set('detection.release_frames', whole),
       picture_width: set('detection.process_width', whole),
       ...Object.fromEntries(colors.flatMap(([key, , path]) => [
+        ...(s.settings.colors[path[2]].taught ? [[`${key}.taught`, { ...looks, get: (x) => at(path).get(x)?.rgb, set: (x, v) => { at(path).get(x).rgb = v; } }]] : []),
         [`${key}.finds_by`, at([...path, 'method'], oneOf(['hsv', 'lab', 'hybrid']))],
         [`${key}.hsv`, {
           ...hsv, get: (x) => { const c = at(path).get(x); return [c.hsv_lower, c.hsv_upper]; },
@@ -241,13 +243,29 @@ const HEAD = /^\s*\[\s*([a-z]+)\s*\]\s*(#.*)?$/i;
 const noteAt = (line) => line.search(/(^|\s+)#(?!(?:[IV]+|[iv]+)(?:[\s\d:°]|maj|m|dim|aug|sus|$))/);
 const bare = (line) => { const i = noteAt(line); return (i < 0 ? line : line.slice(0, i)).trim(); };
 
+// taughtHere adds the colors a text says were taught (hand.taught = 230 180 150)
+// that aren't in s, for their other lines to change.
+function taughtHere(lines, s) {
+  if (s.master) return s;
+  const have = new Set(s.settings.colors.map((c) => token(c.name)));
+  const more = lines.flatMap((l) => {
+    const m = l.match(/^\s*([\p{L}\p{N}_]+)\.taught\s*=\s*(\d+[\s,]+\d+[\s,]+\d+)\s*(?:#.*)?$/iu);
+    const key = m && token(m[1]);
+    if (!key || have.has(key)) return [];
+    have.add(key);
+    return [{ name: key[0].toUpperCase() + key.slice(1), rgb: looks.read(m[2]) || [128, 128, 128], hsv_lower: [0, 60, 60], hsv_upper: [10, 255, 255] }];
+  });
+  return more.length ? { ...s, settings: { ...s.settings, colors: platform.withTaught(s.settings.colors, more), band: { ...s.settings.band, roles: { ...Object.fromEntries(more.map((c) => [c.name, 'lead'])), ...s.settings.band.roles } } } } : s;
+}
+
 // parse says what every line is. Without any [section] the text is just
 // wires, or a few lines of settings.
 function parse(source, s) {
   const lines = source.split('\n');
+  s = taughtHere(lines, s);
   const all = sections(s);
   const known = Object.fromEntries(Object.values(all).flatMap((x) => Object.entries(x)));
-  const got = { lines: [], values: new Map(), shapes: null, wires: null, wiresAt: 0, errors: [], heads: new Set() };
+  const got = { base: s, lines: [], values: new Map(), shapes: null, wires: null, wiresAt: 0, errors: [], heads: new Set() };
   const wrong = (i, message) => { got.errors.push({ line: i + 1, text: message }); };
   const whole = lines.some((l) => HEAD.test(l));
   let here = '';
@@ -345,6 +363,9 @@ function rewrite(source, s, base = null) {
   if (!got.heads.size) return base ? source : write(s);
   const lines = source.split('\n');
   const all = sections(s);
+  const keysOf = (x) => new Set(Object.values(x).flatMap(Object.keys));
+  const keys = keysOf(all);
+  const had = base ? keysOf(sections(base)) : keys;
   const have = new Set(got.lines.filter((l) => l.type === 'set').map((l) => l.key));
   const drawn = got.lines.flatMap((l, i) => (l.type === 'shape' ? [{ i, text: l.shape ? showShape(l.shape) : null }] : []));
   const { swap, more, first } = drawnLines(drawn, base ? base.shapes.map(showShape) : drawn.map((d) => d.text), s.shapes.map(showShape));
@@ -372,6 +393,10 @@ function rewrite(source, s, base = null) {
       if (i === first) out.push(...more);
       if (swap.has(i)) out.push(...swap.get(i).map((t, k) => (t === null ? line : k === 0 ? t + noteOf(line) : t)));
       else out.push(line);
+      return;
+    }
+    if (l.type === 'set' && !keys.has(l.key)) { // a taught color: one that's been forgotten, or just written here
+      if (base && !had.has(l.key)) out.push(line);
       return;
     }
     if (l.type === 'set') {
@@ -417,12 +442,12 @@ async function readAll(source) {
   if (layers.length > platform.layers.most) wrong.push({ line: layers[platform.layers.most].at, text: `There can be up to ${platform.layers.most} layers.` });
   if (blocks.filter(isMaster).length > 1) wrong.push({ line: blocks.filter(isMaster)[1].at, text: 'There are two Masters.' });
   const fresh = await window.scenes.fresh();
-  const colors = platform.state().settings.colors;
+  const colors = platform.state().settings.colors.filter((c) => !c.taught);
   const check = async (b, base, names, song) => {
     const text = b.lines.join('\n');
     const got = parse(text, base);
     got.errors = got.errors.map((e) => ({ line: e.line + b.at, text: e.text }));
-    const s = structuredClone(got.base || base);
+    const s = structuredClone(got.base);
     for (const v of got.values.values()) if (v.value !== undefined) v.entry.set(s, v.value);
     if (got.shapes) s.shapes = got.shapes.map(({ line, ...shape }) => shape);
     const { errors: bad } = await platform.api('POST', '/api/wires', { code: got.wires || '', names: names || s.settings.colors.map((c) => c.name), song });
@@ -493,7 +518,8 @@ function sync() {
   if (isWhole(code)) return code; // it's being written, or has a mistake
   const s = now();
   if (base && before && JSON.stringify(s) !== JSON.stringify(base)) before = null; // Undo would take this along
-  code = rewrite(code, s, base && (editing() || errors.length) ? base : null);
+  const taught = (x) => x.settings.colors.filter((c) => c.taught).map((c) => c.name).join();
+  code = rewrite(code, s, base && taught(base) === taught(s) && (editing() || errors.length) ? base : null);
   base = s;
   return code;
 }
@@ -528,7 +554,7 @@ async function run(source) {
   const got = parse(next, now());
   if (got.wires !== null) {
     try {
-      const { errors: bad } = await platform.api('POST', '/api/wires', { code: got.wires });
+      const { errors: bad } = await platform.api('POST', '/api/wires', { code: got.wires, names: got.base.settings.colors.map((c) => c.name), song: got.base.master });
       if (mine !== turn) return undefined; // edited again meanwhile
       got.errors.push(...bad.map((e) => ({ line: e.line ? e.line + got.wiresAt : 0, text: e.text })));
     } catch (err) {
@@ -545,7 +571,7 @@ async function run(source) {
   errors = got.errors.sort((a, b) => a.line - b.line);
   if (errors.length) return show();
   const was = now();
-  const s = structuredClone(was);
+  const s = structuredClone(got.base);
   const changed = [...got.values].filter(([, v]) => v.entry.show(v.entry.get(s)) !== v.entry.show(v.value));
   for (const [, v] of changed) v.entry.set(s, v.value);
   const keys = changed.map(([k]) => k);

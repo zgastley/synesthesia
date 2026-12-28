@@ -103,8 +103,12 @@ func (d *Detector) Detect(rgba []uint8, w, h int, captured time.Time, s *setting
 // for all colors at once is three table lookups ANDed together.
 func (d *Detector) classify(colors []settings.Color, n int) {
 	var hsv, lab boxes
+	var taught uint32
 	for i, c := range colors {
 		bit := uint32(1) << i
+		if c.Taught {
+			taught |= bit
+		}
 		if c.Method != "lab" {
 			hsv.add(0, bit, c.HSVLower[0], c.HSVUpper[0])
 			if c.HSVLower[0] > c.HSVUpper[0] { // hue wraps around, e.g. red
@@ -136,6 +140,9 @@ func (d *Detector) classify(colors []settings.Color, n int) {
 		if lab.used {
 			x, y, z := toLAB(r, g, b)
 			m |= lab.t[0][x] & lab.t[1][y] & lab.t[2][z]
+		}
+		if t := m & taught; t != 0 { // what the player taught wins, the first of them
+			m = t & -t
 		}
 		d.mask[i] = m
 	}

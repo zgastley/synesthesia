@@ -56,6 +56,18 @@ try {
     'a bomb': ' '.repeat(50e6), 'deeply nested': '['.repeat(90000), 'empty': '', 'null': 'null', 'a list': '[]', 'no settings': '{}', 'null settings': '{"settings":null}',
     'extreme sound': scene({ echo: 1e9, space: -1e9, wear: 1e9, shape: 1e9, levels: { Red: 1e9, Blue: -5 } }, { tempo: { bpm: 1e9 }, beat: { style: 'own', busy: 1e9, level: 1e9, swing: -1e9, glitch: 1e9 }, play: { gap_ms: 0, repeat_ms: 1, notes_per_color: 99 } }),
   };
+  const layer = (more = {}, sc = {}) => ({ id: 1, name: 'One', from: 'canvas', scene: scene(), drawing: [], ...more, ...(Object.keys(sc).length && { scene: scene(...sc) }) });
+  const stack = (layers, song = { wires: '' }, more = {}) => ({ stack: { front: 1, song, layers, ...more } });
+  Object.assign(links, {
+    'stack: every text is HTML': stack([layer({ name: X, from: X, notes: X, mode: X, is: { active: X, last: X }, photoKey: X, photoColors: [X] }), layer({ id: X, name: X, scene: scene({ taught: [{ name: X, rgb: [1, 2, 3], hsv_lower: [0, 0, 0], hsv_upper: [9, 9, 9] }], room: X }) })], { wires: '', boxes: { [X]: [1, 2] }, code: X }),
+    'stack: wrong types': stack([layer({ id: 'x', level: 'loud', muted: 5, drawing: 7, is: 5 }), layer({ scene: { settings: { wires: '', tempo: 'x', band: 7 }, taught: 'x', boxes: 9 } }), null], 'x', { front: {} }),
+    'stack: a thousand layers': stack(Array.from({ length: 1000 }, (_, i) => layer({ id: i, name: `L${i}` }))),
+    'stack: the same layer twice': stack([layer(), layer(), layer({ name: 'one_red' })]),
+    'stack: wires that aren’t': stack([layer(), layer({ id: 2, name: 'Two' })], { wires: X }),
+    'stack: reaching for the prototype': '{"stack":{"__proto__":{"hurt":1},"front":1,"song":{"__proto__":{"hurt":1},"wires":""},"layers":[{"__proto__":{"hurt":1},"id":1,"name":"constructor","is":{"active":"eg:constructor","last":"__proto__"},"mode":"__proto__","scene":{"settings":{"__proto__":{"hurt":1},"wires":""},"taught":[{"name":"__proto__","rgb":[1,2,3],"hsv_lower":[1,2,3],"hsv_upper":[4,5,6]}]}},{"id":2,"name":"toString","scene":{"settings":{}}}]}}',
+    'stack: colors taught to break': stack([layer({ scene: scene({ taught: Array.from({ length: 5000 }, (_, i) => ({ name: `T${i}`, rgb: [1e9, -1, 0], hsv_lower: [-1e9, 0, 0], hsv_upper: [1e9, 1e9, 1e9] })) }) }), layer({ id: 2, name: 'Two' })]),
+    'stack: no layers': stack([]), 'stack: null': '{"stack":null}',
+  });
   for (const [n, x] of some(links)) { await wipe(); await go(`${url}#scene=${code(x)}`, 2300); await ev("document.getElementById('play').click()"); await sleep(700); await alive(`link: ${n}`); }
   await wipe(); await go(`${url}#scene=!!!not base64%%%`, 1800); await alive('link: gibberish');
 
@@ -65,8 +77,15 @@ try {
   const seeds = ['', 'null', '[]', '5', '"x"', '{"a":1}', '{', JSON.stringify({ scene: { settings: {} }, active: X, activeKey: '{}', settings: {}, colors: null, levels: [], boxes: 5, volume: 'x', echo: null, scan: {}, room: null, kit: 7, [X]: { settings: {} } })];
   for (const [i, v] of only ? [] : seeds.entries()) {
     await wipe(); await go(url); await sleep(300);
-    const keys = await ev(`(()=>{const k=new Set([...Object.keys(localStorage),'chromesthesia-board','chromesthesia-before-link','chromesthesia-settings','chromesthesia-sound','chromesthesia-scenes','chromesthesia-scene-now','chromesthesia-wires-boxes','chromesthesia-sound-tab','chromesthesia-sections','chromesthesia-code','chromesthesia-wires-view']);for(const x of k)localStorage.setItem(x,${JSON.stringify(v)});return k.size})()`);
+    const keys = await ev(`(()=>{const k=new Set([...Object.keys(localStorage),'synesthesia-stack','chromesthesia-board','chromesthesia-before-link','chromesthesia-settings','chromesthesia-sound','chromesthesia-scenes','chromesthesia-scene-now','chromesthesia-wires-boxes','chromesthesia-sound-tab','chromesthesia-sections','chromesthesia-code','chromesthesia-wires-view']);for(const x of k)localStorage.setItem(x,${JSON.stringify(v)});return k.size})()`);
     await go(url, 2200); await ev("document.getElementById('play').click()"); await sleep(500); await alive(`saved data: all ${keys} are ${v.slice(0, 20) || 'empty'} (${i})`);
+  }
+
+  for (const [n, x] of some(links)) { // the same, as a last visit
+    if (!n.startsWith('stack')) continue;
+    const v = JSON.stringify((JSON.parse(typeof x === 'string' ? x : JSON.stringify(x)).stack));
+    const flat = v.replaceAll('"scene":{"settings"', '"settings"').slice(0, 2e6);
+    for (const [i, t] of [v, flat].entries()) { await wipe(); await go(url); await ev(`localStorage.setItem('synesthesia-stack',${JSON.stringify(t)})`); await go(url, 1800); await alive(`last visit: ${n} (${i})`); }
   }
 
   // ---- the page's own rules ----

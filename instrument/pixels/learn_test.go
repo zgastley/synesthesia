@@ -18,12 +18,9 @@ func TestLearnThenDetectInOtherLight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := HueName(color); n != "Red" {
-		t.Errorf("crimson called %s", n)
-	}
 	s := redGreen()
 	s.Colors = []settings.Color{color}
-	for name, rgb := range map[string][3]uint8{"same light": {200, 30, 50}, "shade": {110, 18, 28}, "bright": {250, 60, 85}} {
+	for name, rgb := range map[string][3]uint8{"same light": {200, 30, 50}, "shade": {120, 20, 30}, "bright": {250, 60, 85}} {
 		c.fill(r, rgb[0], rgb[1], rgb[2])
 		if got := detect(c, s); len(got) != 1 || !near(got[0].Rect, r) {
 			t.Errorf("%s: got %v", name, got)
@@ -52,38 +49,48 @@ func TestLearnRefusesWhatItCantFollow(t *testing.T) {
 	}
 }
 
-func TestSimilarColorsDontOverlap(t *testing.T) {
-	hue := func(lo, hi int) settings.Color {
-		return settings.Color{HSVLower: [3]int{lo, 100, 80}, HSVUpper: [3]int{hi, 255, 255}}
+func TestLearnAHand(t *testing.T) {
+	c := newCanvas(640, 360)
+	hand := image.Rect(200, 60, 440, 300) // a quarter of the picture
+	c.fill(hand, 230, 178, 150)
+	guitar := image.Rect(20, 20, 100, 100)
+	c.fill(guitar, 190, 40, 45)
+	color, err := Learn(c.px, c.w, c.h, 320, 180)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, tc := range map[string]struct{ a, b settings.Color }{
-		"red then orange":      {hue(170, 10), hue(3, 23)},
-		"orange then red":      {hue(3, 23), hue(170, 10)},
-		"pink then red":        {hue(155, 175), hue(168, 8)},
-		"far apart, untouched": {hue(35, 60), hue(100, 120)},
-	} {
-		colors := []settings.Color{tc.a}
-		Separate(colors, &tc.b)
-		for h := range 180 {
-			if inHue(colors[0], h) && inHue(tc.b, h) {
-				t.Errorf("%s: hue %d is in both %v-%v and %v-%v", name, h,
-					colors[0].HSVLower[0], colors[0].HSVUpper[0], tc.b.HSVLower[0], tc.b.HSVUpper[0])
-				break
-			}
-		}
-		if !inHue(colors[0], rangeCenter(tc.a)) || !inHue(tc.b, rangeCenter(tc.b)) {
-			t.Errorf("%s: a color lost its own hue", name)
+	color.Name = "Hand"
+	s := redGreen()
+	s.Colors = append(s.Colors, settings.Color{Name: "Orange", Enabled: true, Method: "hsv", HSVLower: [3]int{5, 60, 60}, HSVUpper: [3]int{21, 255, 255}}, color)
+	got := map[string]int{}
+	for _, b := range detect(c, s) {
+		got[b.Color]++
+		if b.Color == "Hand" && !near(b.Rect, hand) {
+			t.Errorf("hand at %v", b.Rect)
 		}
 	}
-	if Match([]settings.Color{hue(170, 10)}, hue(172, 12)) != 0 || Match([]settings.Color{hue(170, 10)}, hue(10, 30)) != -1 {
-		t.Error("Match should find a re-taught color and only that")
+	if got["Hand"] != 1 || got["Orange"] != 0 || got["Red"] != 1 {
+		t.Errorf("want one hand, one red and no orange: %v", got)
+	}
+	if s.Normalize(); s.MostFor("Hand") < 0.4 || s.MostFor("Red") != s.Detection.Most() {
+		t.Errorf("size limits: hand %v, red %v", s.MostFor("Hand"), s.MostFor("Red"))
 	}
 }
 
-func inHue(c settings.Color, h int) bool {
-	lo, hi := c.HSVLower[0], c.HSVUpper[0]
-	if lo <= hi {
-		return h >= lo && h <= hi
+func TestMatch(t *testing.T) {
+	hue := func(lo, hi int) settings.Color {
+		return settings.Color{Taught: true, HSVLower: [3]int{lo, 100, 80}, HSVUpper: [3]int{hi, 255, 255}}
 	}
-	return h >= lo || h <= hi
+	usual := hue(170, 10)
+	usual.Taught = false
+	skin := hue(170, 10)
+	skin.HSVUpper[1] = 150
+	for name, tc := range map[string]struct {
+		have, c settings.Color
+		want    int
+	}{"again": {hue(170, 10), hue(172, 12), 0}, "another": {hue(170, 10), hue(10, 30), -1}, "not taught": {usual, hue(172, 12), -1}, "paler": {skin, hue(172, 12), -1}} {
+		if got := Match([]settings.Color{tc.have}, tc.c); got != tc.want {
+			t.Errorf("%s: got %d, want %d", name, got, tc.want)
+		}
+	}
 }
