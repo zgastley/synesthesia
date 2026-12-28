@@ -53,13 +53,27 @@ camera starts.
 
 ### Changing the music
 
-**Start from** has four scenes: Drift, Band, Pulse and Scratch. Each one changes the sound,
-tempo, chords and how shapes play. Your drum beat, mixer and any wires you made stay as they are.
+**Modes** are how shapes play. Each has its own sound, tempo, chords and drum beat, and leaves
+your drawing and wires alone:
+
+| | |
+|---|---|
+| Drift | Each shape holds its note |
+| Band | Each color is a player: chords, bass, melody |
+| Pulse | Short notes that repeat in time |
+| Pluck | One short note for each shape |
+| Chords | Each shape is a whole chord |
+| Drums | Big shapes thump, small ones tick |
+
+**Examples** are whole pieces, with a drawing and wires. They replace yours, and **Undo** goes
+back, through several if you've tried a few. In Record player, hold the picture and pull it back
+and forth, like a DJ with a record.
 
 Tempo, key and chords are under **Music**, along with how long shapes play and whether notes
 wait for the beat. Turn on **Follow movement** beside the tempo and the music speeds up as things
-move, which works best on camera. The drum beat is at the bottom of the same box. It starts switched off, so
-pick a style, or choose **Your own…** and type a pattern.
+move, which works best on camera. The drum beat is at the bottom of the same box. Each
+mode brings one, and if you pick another or turn it off, yours stays when you change mode. Choose
+**Your own…** to type a pattern.
 
 **Sound**, under the picture, has 14 sets of instruments. Open the list, or step through them with the
 arrows while it plays. You can also change what each color plays. Its **Mixer** tab is where you go when the drums eat everything. Color detection, writing
@@ -73,7 +87,7 @@ your own chords and MIDI are in **More settings**.
 | F | Freeze the line where it is |
 | M | Mute |
 | R | Record a video |
-| 1 to 9 | Pick a scene |
+| 1 to 9 | Pick a mode, then an example |
 | Arrows, Delete, Cmd/Ctrl+Z | Nudge, remove and undo on the canvas |
 
 ## Wires
@@ -91,7 +105,7 @@ Drag from a dot on the left to a dot on the right. On a phone, tap one and then 
 The buttons above them are ready-made wires, like **Pump** and **Glitch**. Stack as many as you like.
 Each adds to what you have, and pressing it again takes out only its own.
 
-Each wire is also a line of text, under **</> Code**:
+Each wire is also a line of text, under **</> Code** at the top of the page:
 
 ```
 red.height -> blue.brightness
@@ -122,7 +136,7 @@ The numbers at the end are the range. `1..0` runs it backwards.
 
 Join inputs with `+` to mix them, like `wave(3) + red.height -> red.pitch`.
 
-The Code view has everything else in it as well: the drawing, the chords, the mixer. Edit a
+The code has everything else in it as well: the drawing, the chords, the mixer. Edit a
 line and you hear the change.
 
 ## Saving and sharing

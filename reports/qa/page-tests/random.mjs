@@ -21,8 +21,8 @@ try{
  const on=new Set(JSON.parse(await ev(`JSON.stringify(platform.state().settings.colors.filter(c=>c.enabled).map(c=>c.name))`)));
  for(let i=0;i<50;i++){ await click('random-board'); const text=await shapes(), l=JSON.parse(text); seen.add(text); few=Math.min(few,l.length); most=Math.max(most,l.length);
   if(l.some((a,i)=>l.some((b,j)=>j>i&&Math.abs(a.x-b.x)<a.w+b.w&&Math.abs(a.y-b.y)<a.h+b.h)))overlap++;
-  if(l.some(s=>s.x-s.w<0||s.x+s.w>1280||s.y-s.h<0||s.y+s.h>720||s.x%80))out++; if(l.some(s=>!on.has(s.color)))off++; }
- ok(`50 drawings, all different`,seen.size===50,seen.size); ok(`${few} to ${most} shapes each`,few>=4&&most<=30); ok('none overlap',!overlap,overlap); ok('all inside, on a step',!out,out); ok('only colors that are on',!off,off);
+  if(l.some(s=>s.x-s.w<0||s.x+s.w>1280||s.y-s.h<0||s.y+s.h>720||(s.x-s.w)%80))out++; if(l.some(s=>!on.has(s.color)))off++; }
+ ok(`50 drawings, all different`,seen.size===50,seen.size); ok(`${few} to ${most} shapes each`,few>=4&&most<=30); ok('none overlap',!overlap,overlap); ok('all inside, starting on a beat',!out,out); ok('only colors that are on',!off,off);
  for(let i=0;i<50;i++)await click('undo-board'); ok('undo goes back to the first one',await shapes()===first);
  let missed=0, silent=0, all=0; for(let i=0;i<6;i++){ await click('random-board'); await sleep(1100);
   const want=new Set(JSON.parse(await shapes()).map(s=>s.color)), got=new Set(JSON.parse(await ev(`JSON.stringify(platform.inView())`))); for(const c of want){all++;if(!got.has(c))missed++;}

@@ -69,9 +69,9 @@ try{
 
  const tool=async t=>{await ev(`[...document.querySelectorAll('#scene-tools button')].find(b=>b.textContent.startsWith(${JSON.stringify(t)})).click()`);await sleep(900)};
  const go2=async n=>{await pick(n);await sleep(900)};const says=()=>T('#scene-tools');
- const drift=await wires();await go2('Pulse');const pulse=await wires();ok('untouched wires are swapped',pulse!==drift&&/wave\(16\)/.test(pulse)&&!/stayed/.test(await says()),pulse);await shot('a');
- await setW('red.height -> echo');await go2('Scratch');ok('mine stay',(await wires())==='red.height -> echo',await wires());ok('it says so',/Your wires stayed\. *\n?Use Scratch’s instead/.test(await says()),await says());ok('the rest is Scratch',await ev(`platform.everything().room`)==='Tape');ok('not called changed',!/You changed/.test(await says()),await says());await shot('b');
- await tool('Use Scratch');ok('its wires on request',/chord\.next/.test(await wires()),await wires());
+ const drift=await wires();await go2('Starlight');const pulse=await wires();ok('an example brings its own wires',pulse!==drift&&/playhead\.across/.test(pulse)&&!/stayed/.test(await says()),pulse);await shot('a');
+ await setW('red.height -> echo');await go2('Chords');ok('mine stay with a mode',(await wires())==='red.height -> echo',await wires());ok('the rest is Chords',await ev(`platform.everything().room`)==='Sunday');ok('not called changed',!/You changed/.test(await says()),await says());await shot('b');
+ await go2('Record player');ok('an example takes over',/chord\.next/.test(await wires()),await wires());
  await tool('Undo');ok('undo brings mine back',(await wires())==='red.height -> echo',await wires());
  await go2('Band');await go2('Pulse');ok('they last through several',(await wires())==='red.height -> echo',await wires());
  // mine
@@ -79,11 +79,11 @@ try{
  await setW('any.size -> tempo');await go2('Scene 1');ok('my scene brings its own',(await wires())==='red.height -> echo',await wires());
  await ev(`document.getElementById('keep-wires').click()`);await setW('any.size -> tempo');await go2('Scene 1');ok('unless Keep is on',(await wires())==='any.size -> tempo'&&/Keep is on/.test(await says()),await wires()+await says());await shot('d');
  await tool('Use the ones in');ok('and on request',(await wires())==='red.height -> echo',await wires());
- await setW('any.size -> bend');await setW('any.size -> tempo');await go2('Drift');ok('keep with ready ones',(await wires())==='any.size -> tempo');
+ await setW('any.size -> bend');await setW('any.size -> tempo');await go2('Moonrise');ok('keep with an example too',(await wires())==='any.size -> tempo');
  await ev(`document.getElementById('keep-wires').click()`);
  await cdp('Page.reload');await sleep(2000);await go2('Band');ok('remembered after a reload',(await wires())==='any.size -> tempo',await wires());
- await tool('Use Band');await cdp('Page.reload');await sleep(2000);await go2('Pulse');ok('and so are its own',/wave\(16\)/.test(await wires()),await wires());
- await key('2','Digit2',50);await sleep(800);ok('number keys',/wave\(32\)/.test(await wires()),await wires());
+ await go2('Street');await cdp('Page.reload');await sleep(2000);await go2('Pulse');ok('and so are an example’s',/wave\(32\)/.test(await wires()),await wires());
+ await key('2','Digit2',50);await sleep(800);ok('number keys',await ev(`platform.everything().room`)==='Tape');
  ok('fits',await ev(`document.documentElement.scrollWidth<=innerWidth`));
  console.log(errs.length?'ERRORS '+errs.join('\n'):'no page errors');console.log('bad '+bad);
  }

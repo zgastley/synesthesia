@@ -13,7 +13,7 @@ const BEFORE_FILE = 'chromesthesia-before-file';
 // notKept says so when the browser won't store what's been made here.
 function notKept() {
   const p = document.getElementById('problem');
-  if (p) p.textContent = 'This browser’s storage is full or switched off, so what you change now won’t be here after a reload. Save in the Code view keeps it as a file.';
+  if (p) p.textContent = 'This browser’s storage is full or switched off, so what you change now won’t be here after a reload. Save under Code, at the top of the page, keeps it as a file.';
 }
 
 const store = {
@@ -286,6 +286,12 @@ window.platform = {
     outline(g, iw, ih, iw / (overlay.clientWidth || iw), drawn || []);
     g.restore();
   },
+  exampleDrawing: (name) => structuredClone(Board.EXAMPLES[name]),
+  // plainDrawing: nobody made what's on the canvas, or there's nothing on it.
+  plainDrawing() {
+    const now = JSON.stringify(Board.clean(board.shapes));
+    return [[], Board.OLD_START, ...Object.values(Board.EXAMPLES)].some((d) => JSON.stringify(Board.clean(d)) === now);
+  },
   drawing: () => (onBoard() ? Board.clean(board.shapes) : null),
   board: () => board,
   openDrawing(list, song, show = true) {
@@ -358,7 +364,7 @@ const stage = el(`
     </div>
     <ul id="seen" aria-label="Colors in view"></ul>
     <p id="quiet" class="muted" role="status"></p>
-    <p id="private" class="muted">Your camera and photos stay on this device. <span class="keys">Space plays and pauses, F freezes, M mutes, R records; number keys pick scenes.</span></p>
+    <p id="private" class="muted">Your camera and photos stay on this device. <span class="keys">Space plays and pauses, F freezes, M mutes, R records; number keys pick modes.</span></p>
   </section>`);
 document.querySelector('main').before(stage);
 document.body.classList.add('browser');
@@ -382,7 +388,7 @@ const card = el(`
       <button id="load-settings" class="btn" type="button">Load…</button>
       <button id="save-settings" class="btn" type="button">Save</button>
     </div>
-    <small id="file-note">The same file as the desktop app: chromesthesia.json. It has no drawing, sound or echo in it. Save in the Code view keeps everything.</small>
+    <small id="file-note">The same file as the desktop app: chromesthesia.json. It has no drawing, sound or echo in it. Save under Code, at the top of the page, keeps everything.</small>
     <input id="settings-file" type="file" accept=".json,application/json" hidden>
     </details>
   </details>`);
@@ -451,7 +457,7 @@ document.getElementById('ableton').before(card);
             </select></label>
         </div>
         <div id="beat-row" class="grid" data-knob="beat"></div>
-        <p id="beat-snap" class="muted" hidden>Notes land right away, so they won’t quite line up with the beat. <button id="snap" class="btn" type="button">Snap them to it</button></p>
+        <p id="beat-snap" class="muted" hidden>Notes land as the line meets each shape, not always on the beat. <button id="snap" class="btn" type="button">Snap them to it</button></p>
       </div>
       <details class="card" id="colors-card" data-section="sound-box" open><summary><h2>Sound</h2><span class="now"></span></summary>
         <div id="sound-tabs" class="tabs" role="group" aria-label="Sound view"><button type="button" class="btn" data-tab="sounds-pane">Sounds</button><button type="button" class="btn" data-tab="mixer">Mixer</button></div>
@@ -810,7 +816,7 @@ window.addEventListener('pointercancel', () => {
 }, true);
 $('undo-board').onclick = () => board.undo();
 $('clear-board').onclick = () => board.replace([]);
-$('reset-board').onclick = () => board.replace(Board.START);
+$('reset-board').onclick = () => board.replace(window.scenes?.itsDrawing() || Board.START);
 $('random-board').onclick = () => {
   const paints = Object.keys(Board.PAINTS);
   const on = paints.filter((name) => settings?.colors.some((c) => c.name === name && c.enabled));

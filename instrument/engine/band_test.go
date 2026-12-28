@@ -6,6 +6,7 @@ package engine
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/zgastley/synesthesia/instrument/clock"
 	"github.com/zgastley/synesthesia/instrument/scene"
@@ -174,5 +175,35 @@ func TestBandRoleChangeAndArrangementSwitch(t *testing.T) {
 		if v.Note == 36 {
 			t.Fatal("switching to Classic should release the band's notes")
 		}
+	}
+}
+
+func TestBandHitJustAfterAStepPlaysAtOnce(t *testing.T) {
+	// Steps are 125 ms apart. A drum met just after one plays at once, and any
+	// other waits for the next.
+	atOnce, waited := 0, 0
+	for start := 15; start < 30; start++ {
+		r := bandRig(t, nil)
+		r.run(seconds(2), func(i int) []scene.Blob {
+			if i < start {
+				return nil
+			}
+			return []scene.Blob{blob("Indigo", 0.5, 0.5, 260)}
+		})
+		on := r.out.noteOns()
+		if len(on) == 0 {
+			t.Fatalf("frame %d: no drum", start)
+		}
+		switch after := on[0].at.Sub(t0) % (125 * time.Millisecond); {
+		case onStep(on[0].at, 125):
+			waited++
+		case after <= 46*time.Millisecond:
+			atOnce++
+		default:
+			t.Errorf("frame %d: the drum came %v after a step", start, after)
+		}
+	}
+	if atOnce == 0 || waited == 0 {
+		t.Errorf("%d played at once and %d waited; want some of each", atOnce, waited)
 	}
 }

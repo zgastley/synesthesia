@@ -30,7 +30,60 @@ class Board {
     hill: (g) => { g.moveTo(-1, 1); g.bezierCurveTo(-0.45, 1, -0.45, -1, 0, -1); g.bezierCurveTo(0.45, -1, 0.45, 1, 1, 1); g.closePath(); },
   };
 
-  static START = [
+  // What each example draws. A note starts as the line reaches a shape's left
+  // edge, so each is placed by the beat its edge is on: kind, beat, half its
+  // width, middle's height, half its height, color. Later ones are in front.
+  static EXAMPLES = Object.fromEntries(Object.entries({
+    Moonrise: [16, [ // a moon over hills, and a tent
+      ['circle', 9, 150, 215, 150, 'Indigo'], ['circle', 10, 70, 215, 70, 'White'],
+      ['star', 1, 64, 120, 64, 'Yellow'], ['star', 4.5, 64, 230, 64, 'Yellow'], ['star', 14, 64, 110, 64, 'Yellow'],
+      ['hill', 0, 300, 540, 180, 'Violet'], ['hill', 7, 360, 520, 200, 'Violet'],
+      ['hill', 3, 320, 590, 130, 'Blue'], ['hill', 10, 240, 600, 120, 'Blue'],
+      ['hill', 0, 200, 645, 75, 'Green'], ['hill', 7, 280, 640, 80, 'Green'],
+      ['triangle', 6, 58, 640, 60, 'Orange'],
+    ]],
+    Street: [16, [ // houses, with a red sun
+      ['circle', 11, 120, 170, 120, 'Red'],
+      ['square', 0, 75, 500, 220, 'Blue'], ['square', 2, 75, 570, 150, 'Indigo'], ['square', 4, 75, 440, 280, 'Blue'], ['square', 6, 75, 540, 180, 'Indigo'],
+      ['square', 8, 75, 480, 240, 'Blue'], ['square', 10, 75, 580, 140, 'Indigo'], ['square', 12, 75, 520, 200, 'Blue'], ['square', 14, 75, 600, 120, 'Indigo'],
+      ['square', 0.5, 38, 360, 38, 'Yellow'], ['square', 4.5, 38, 250, 38, 'Yellow'], ['square', 4.5, 38, 420, 38, 'Yellow'], ['square', 8.5, 38, 330, 38, 'Yellow'], ['square', 12.5, 38, 410, 38, 'Yellow'],
+      ['triangle', 2, 75, 350, 70, 'Orange'], ['triangle', 6, 75, 290, 70, 'Orange'], ['triangle', 14, 75, 410, 70, 'Orange'],
+      ['circle', 1, 60, 110, 42, 'White'], ['circle', 7.5, 70, 90, 42, 'White'],
+    ]],
+    Raindrops: [16, [ // short notes wait for the next step, so these start just before one
+      ...[[0.9, 110], [1.9, 230], [2.9, 350], [4.4, 150], [5.9, 90], [10.4, 130], [11.9, 90], [12.9, 210], [13.9, 330], [14.9, 450]].map(([beat, y], i) => ['circle', beat, 42, y, 54, ['Cyan', 'Blue'][i % 2]]),
+      ['hill', 5.9, 240, 330, 120, 'Red'], ['square', 8.4, 40, 550, 100, 'Orange'],
+      ['hill', 0.4, 200, 665, 56, 'Green'], ['hill', 10.9, 200, 665, 56, 'Green'], ['circle', 3.9, 42, 520, 42, 'Yellow'],
+    ]],
+    'Stained glass': [16, [ // a window: held chords, with a rose in the middle
+      ['square', 0, 155, 500, 210, 'Blue'], ['square', 4, 155, 440, 270, 'Violet'], ['square', 8, 155, 440, 270, 'Indigo'], ['square', 12, 155, 500, 210, 'Blue'],
+      ['circle', 1, 75, 420, 75, 'Yellow'], ['circle', 13, 75, 420, 75, 'Yellow'], ['circle', 6, 155, 340, 155, 'Red'], ['star', 7, 78, 340, 78, 'White'],
+      ['triangle', 0, 155, 200, 80, 'Orange'], ['triangle', 12, 155, 200, 80, 'Orange'], ['square', 5, 80, 620, 50, 'Green'], ['square', 9, 80, 620, 50, 'Cyan'],
+    ]],
+    'Drum machine': [8, [ // rows of big, middling and small drums, and a bass line
+      ...[0, 1.5, 4, 5.5].map((beat) => ['square', beat, 62, 620, 62, 'Red']),
+      ...[2, 6].map((beat) => ['circle', beat, 53, 480, 53, 'Orange']), ['circle', 7.5, 50, 480, 50, 'Orange'],
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((beat) => ['square', beat + 0.5, 39, 350, 39, beat % 2 ? 'Cyan' : 'Yellow']),
+      ...[[0, 230], [2.5, 130], [4, 200], [6.5, 90]].map(([beat, y]) => ['square', beat, 105, y, 42, 'Blue']),
+    ]],
+    'Record player': [8, [ // a record, and level meters
+      ['circle', 0, 300, 360, 300, 'Indigo'], ['circle', 0.5, 220, 360, 220, 'Blue'], ['circle', 1, 140, 360, 140, 'Violet'], ['circle', 1.5, 60, 360, 60, 'White'],
+      ...[[4, 3], [5, 2], [6, 4], [7, 3]].flatMap(([beat, tall]) => ['Green', 'Yellow', 'Orange', 'Red'].slice(0, tall).map((color, i) => ['square', beat, 65, 595 - 157 * i, 65, color])),
+    ]],
+  }).map(([name, [beats, list]]) => [name, list.map(([kind, beat, w, y, h, color]) => ({ kind, x: Math.round(beat * Board.WIDTH / beats + w), y, w, h, color }))]));
+
+  static {
+    Board.EXAMPLES.Starlight = [
+      ['hill', 640, 622, 223, 98, 'Blue'], ['star', 240, 388, 62, 62, 'Indigo'], ['star', 400, 410, 62, 62, 'Indigo'], ['star', 560, 368, 62, 62, 'Indigo'],
+      ['star', 720, 355, 62, 62, 'Indigo'], ['star', 880, 389, 62, 62, 'Indigo'], ['star', 1040, 283, 62, 62, 'Indigo'], ['star', 1200, 373, 62, 62, 'Indigo'],
+      ['circle', 160, 553, 74, 74, 'Violet'], ['star', 240, 218, 63, 63, 'Orange'], ['star', 1040, 501, 90, 90, 'Red'], ['triangle', 480, 166, 54, 54, 'Cyan'], ['star', 80, 175, 62, 62, 'Blue'],
+    ].map(([kind, x, y, w, h, color]) => ({ kind, x, y, w, h, color }));
+  }
+
+  static START = Board.EXAMPLES.Moonrise;
+
+  // What the canvas opened with before there were examples.
+  static OLD_START = [
     ['hill', 330, 640, 330, 100, 'Blue'], ['hill', 960, 610, 330, 130, 'Green'], ['circle', 250, 190, 92, 92, 'Yellow'],
     ['circle', 120, 440, 46, 46, 'Red'], ['circle', 420, 390, 54, 54, 'Red'], ['circle', 645, 260, 62, 62, 'Red'], ['circle', 850, 350, 50, 50, 'Red'],
     ['triangle', 530, 130, 75, 72, 'Orange'], ['triangle', 1050, 370, 68, 70, 'Orange'],
@@ -145,21 +198,21 @@ class Board {
   }
 
   // random makes up a drawing that plays well: a hill or two to stand on, a
-  // run of one shape for a tune, and a few others round it. Everything sits on
-  // one of the 16 steps across, clear of the rest so each is its own note.
+  // run of one shape for a tune, and a few others round it. Everything starts on
+  // one of the 16 beats across, clear of the rest so each is its own note.
   static random(colors) {
     const upTo = (n) => Math.floor(Math.random() * n);
     const shuffled = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
     const [step, paints, shapes] = [Board.WIDTH / 16, shuffled(colors).slice(0, 4 + upTo(3)), []];
     const color = (i) => paints[i % paints.length];
-    const fits = (s) => s.x - s.w >= 8 && s.x + s.w <= Board.WIDTH - 8 && s.y - s.h >= 20 && s.y + s.h <= Board.HEIGHT
+    const fits = (s) => s.x + s.w <= Board.WIDTH - 8 && s.y - s.h >= 20 && s.y + s.h <= Board.HEIGHT
       && shapes.every((o) => Math.abs(o.x - s.x) >= o.w + s.w + 6 || Math.abs(o.y - s.y) >= o.h + s.h + 6);
-    const put = (make) => { for (let i = 0; i < 40; i++) { const s = Board.sized(make()); if (fits(s)) { shapes.push(s); return; } } };
+    const put = (make) => { for (let i = 0; i < 40; i++) { const s = Board.sized(make()); s.x += s.w; if (fits(s)) { shapes.push(s); return; } } };
     const hills = upTo(3);
     for (let i = 0; i < hills; i++) {
-      put(() => { const h = 60 + upTo(60); return { kind: 'hill', color: color(i), x: step * (2 + upTo(13)), y: Board.HEIGHT - h, w: 130 + upTo(150), h }; });
+      put(() => { const h = 60 + upTo(60); return { kind: 'hill', color: color(i), x: step * upTo(13), y: Board.HEIGHT - h, w: 130 + upTo(150), h }; });
     }
-    const [tune, size, apart, first] = [shuffled(['circle', 'square', 'triangle', 'star'])[0], 44 + upTo(22), 2 + upTo(2), 1 + upTo(3)];
+    const [tune, size, apart, first] = [shuffled(['circle', 'square', 'triangle', 'star'])[0], 44 + upTo(22), 2 + upTo(2), upTo(3)];
     let y = 180 + upTo(240);
     for (let x = first; x < 16; x += apart) {
       put(() => { y = Math.max(90, Math.min(480, y + upTo(260) - 130)); return { kind: tune, color: color(hills), x: step * x, y, w: size, h: size }; });
@@ -167,7 +220,7 @@ class Board {
     for (let i = 0, more = 4 + upTo(5); i < more; i++) {
       put(() => {
         const [kind, w] = [shuffled(['circle', 'square', 'triangle', 'star'])[0], 42 + upTo(60)];
-        return { kind, color: color(hills + 1 + i), x: step * (1 + upTo(15)), y: 80 + upTo(480), w: kind === 'square' ? w * (1 + upTo(2)) : w, h: w };
+        return { kind, color: color(hills + 1 + i), x: step * upTo(15), y: 80 + upTo(480), w: kind === 'square' ? w * (1 + upTo(2)) : w, h: w };
       });
     }
     return shapes;

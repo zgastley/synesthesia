@@ -20,6 +20,9 @@ try{
  const dot=(side,name)=>at(node(side,name)+`.querySelector('.head .jack')`);
  const see=(side,name,y=.62)=>ev(`(()=>{const r=${node(side,name)}.getBoundingClientRect();scrollBy(0,r.y-innerHeight*${y})})()`).then(()=>sleep(250));
  await cdp('Page.navigate',{url});await sleep(2000);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
  await ev(`document.getElementById('play').click();document.getElementById('wires').open=true`);await set('');
  ok('the patch bay shows',await ev(`!!document.querySelector('.patch-bay')?.offsetWidth&&!document.querySelector('#wires [data-view=patch]').hidden`));
  ok('nothing is wider than the screen',await ev('document.documentElement.scrollWidth')<=W);

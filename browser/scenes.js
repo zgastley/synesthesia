@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2024-2026 Zach Gastley
 // SPDX-License-Identifier: AGPL-3.0-only
-// Scenes: how everything sounds, one tap away. Some are ready-made, the rest
-// are the player's own. A link can carry one to somebody else.
+// Scenes: how everything sounds, one tap away. A mode is how shapes play, and
+// leaves the player's drawing and wires alone. An example is a whole piece,
+// with a drawing and wires, in one of the modes. The rest are the player's
+// own. A link can carry one to somebody else.
 (() => {
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -13,46 +15,85 @@ const { platform } = window;
 // room, not a piece of music.
 const PARTS = ['arrangement', 'band', 'play', 'harmony', 'compose', 'tempo', 'wires', 'beat'];
 
-// Ready-made scenes: changes to the starting settings. a, b and c are colors
-// in the picture, so a scene's wires always have something to work with.
-const READY = {
-  Drift: { room: 'Dusk', about: (camera) => (camera ? 'Each thing holds its note while it’s in view, and bends as it moves. Fast moves are brighter.' : 'Each shape holds its note while the line is on it. Dragging fast makes everything brighter.'),
-    set: ([a, b], _, camera) => ({
-      wires: `# What you do -> what it changes
-${camera ? '# Move something fast:\nany.speed' : '# Drag the picture fast:\nplayhead.speed'} -> all.brightness 0.5..1
-# Lift something ${a}:
-${a}.height -> ${b}.brightness`,
-    }),
-  },
-  Band: {
-    room: 'Tape', about: () => 'Each color is a player: the biggest get chords, broken chords and bass, the rest melody.',
-    set: (_, names) => ({
-      arrangement: 'band', band: { roles: parts(names), parts: { ...fresh.band.parts, drum: { ...fresh.band.parts.drum, grid_div: 2, repeat_beats: 2 } } }, tempo: { bpm: 92 }, compose: { enabled: true, progression: 'I vi IV V', bars_per_chord: 1 },
-      wires: '# Each color has a part. Swells every 8 bars\nwave(32) -> all.brightness 0.4..0.8',
-    }),
-  },
-  Pulse: {
-    room: 'Night', about: () => 'Short notes repeat in time, over darker chords. Higher is brighter, and echo comes in waves.',
+// Modes: changes to the starting settings. names is the colors in the
+// picture, the biggest first.
+const MODES = {
+  Drift: { room: 'Dusk', about: (camera) => (camera ? 'Each thing holds its note while it’s in view, and bends as it moves.' : 'Each shape holds its note while the line is on it.'),
+    set: () => ({ beat: { style: 'halftime', busy: 0.4, swing: 0.15, level: 0.5 } }) },
+  Band: { room: 'Tape', about: () => 'Each color is a player: the biggest get chords, broken chords and bass, the rest melody.',
+    set: (names) => ({
+      beat: { style: 'boombap', busy: 0.5, swing: 0.35, level: 0.6 }, tempo: { bpm: 92 }, compose: { enabled: true, progression: 'I vi IV V', bars_per_chord: 1 },
+      arrangement: 'band', band: { roles: parts(names), parts: { ...fresh.band.parts, drum: { ...fresh.band.parts.drum, grid_div: 2, repeat_beats: 2 } } },
+    }) },
+  Pulse: { room: 'Night', about: () => 'Short notes repeat in time for as long as a shape plays, over darker chords.',
     set: () => ({
-      play: { mode: 'pulse', timing: 'grid', grid_div: 4, repeat_beats: 0.5, note_length_ms: 180 }, tempo: { bpm: 112 },
-      compose: { enabled: true, progression: 'i bVI bVII i', bars_per_chord: 2 }, harmony: { scale: 'Minor' },
-      wires: '# Notes repeat on the beat while something is in view\nany.height -> all.brightness 0.3..1\nwave(16) -> echo 0..0.6',
-    }),
-  },
-  Scratch: {
-    room: 'Tape', about: (camera) => (camera ? 'Wave things about: faster is brighter. The chord changes when one color appears.' : 'Grab the picture anywhere and pull: faster is brighter. One color changes the chord.'), scan: 8, lock: true,
-    set: ([a], _, camera) => ({
-      play: { mode: 'hold' }, tempo: { bpm: 88 }, compose: { enabled: true, progression: 'Imaj7 vi7', bars_per_chord: 2 },
-      wires: `${camera ? `# Wave things about: faster is brighter
-any.speed -> all.brightness 0.4..1
-any.across -> echo 0..0.7` : `# Grab the picture and pull: faster is brighter
-playhead.speed -> all.brightness 0.4..1
-playhead.across -> echo 0..0.7`}
-# Each time ${a} comes round:
-${a}.appears -> chord.next`,
-    }),
-  },
+      beat: { style: 'trap', busy: 0.6, swing: 0, level: 0.7 }, tempo: { bpm: 112 }, compose: { enabled: true, progression: 'i bVI bVII i', bars_per_chord: 2 }, harmony: { scale: 'Minor' },
+      play: { mode: 'pulse', timing: 'grid', grid_div: 4, repeat_beats: 0.5, note_length_ms: 180 },
+    }) },
+  Pluck: { room: 'Timber', about: (camera) => (camera ? 'One short note each time something appears or moves, in time.' : 'Each shape plays one short note, in time, and lets it ring.'),
+    set: () => ({
+      beat: { style: 'bossa', busy: 0.5, level: 0.55 }, tempo: { bpm: 104 }, compose: { enabled: true, progression: 'I V vi IV', bars_per_chord: 1 },
+      play: { mode: 'pulse', timing: 'grid', grid_div: 4, repeat_beats: 0, note_length_ms: 450 },
+    }) },
+  Chords: { room: 'Sunday', about: () => 'Each shape is a whole chord. Where it sits picks which one.',
+    set: () => ({
+      beat: { style: 'brushes', busy: 0.5, swing: 1, level: 0.6 }, tempo: { bpm: 84 }, compose: { enabled: false },
+      arrangement: 'band', band: { roles: every('pad'), parts: fresh.band.parts },
+    }) },
+  Drums: { room: 'Vinyl', about: () => 'Each shape is a drum: big ones thump, middling ones snap, small ones tick. Blue plays the bass.',
+    set: () => ({
+      beat: { style: 'shaker', busy: 0.5, swing: 0.2, level: 0.5 }, tempo: { bpm: 96 }, compose: { enabled: true, progression: 'i bVI bVII i', bars_per_chord: 1 }, harmony: { scale: 'Minor' },
+      arrangement: 'band', band: { roles: { ...every('drum'), Blue: 'bass' }, parts: fresh.band.parts },
+    }) },
 };
+const every = (part) => Object.fromEntries(Object.keys(fresh.band.roles).map((n) => [n, part]));
+
+// Examples: a mode, a drawing (Board.EXAMPLES), wires, and anything else that
+// differs from the mode. a is the color its wires are about: cast on its own
+// drawing, or one that's in the picture.
+const EXAMPLES = {
+  Moonrise: { mode: 'Drift', cast: 'Yellow', about: (camera) => (camera ? 'Lift things to make them louder. One color throws an echo.' : 'The hills swell as the line climbs them, and each star throws an echo.'),
+    wires: (a, camera) => `# ${camera ? 'Higher is louder' : 'The hills swell as the line climbs them'}
+any.${camera ? 'height' : 'thickness'} -> all.loudness 0.35..1
+# Each time ${a} comes round
+${a}.appears -> echo 0..0.7` },
+  Street: { mode: 'Band', cast: 'Red', about: (camera) => `${camera ? 'Lift things' : 'Taller houses'} and the drums get busier. One color sets off a drum fill.`,
+    wires: (a) => `# Higher makes the drums busier
+any.height -> beat.busy 0.3..0.9
+# Each time ${a} comes round
+${a}.appears -> beat.fill
+# Swells every 8 bars
+wave(32) -> all.brightness 0.4..0.9` },
+  Starlight: { mode: 'Pulse', cast: 'Blue', about: (camera) => (camera ? 'It opens up and closes again every 4 bars. One color changes the chord.' : 'It opens up as the line moves right, then drops. Blue changes the chord.'),
+    wires: (a, camera) => (camera ? `wave(16) -> all.brightness 0.15..1
+wave(16) -> echo 0.5..0
+${a}.appears -> chord.next  # New chord` : `playhead.across -> all.brightness 0.15..1  # Build-up
+playhead.across -> echo 0.5..0  # Build-up
+${a}.appears -> chord.next  # New chord`) },
+  Raindrops: { mode: 'Pluck', cast: 'Red', about: (camera) => (camera ? 'Lower things echo more. One color changes the chord.' : 'Drops echo more the further they fall. The mushroom changes the chord.'),
+    wires: (a) => `# The further it falls, the more it echoes
+any.height -> echo 0.7..0
+# Each time ${a} comes round
+${a}.appears -> chord.next` },
+  'Stained glass': { mode: 'Chords', cast: 'Red', about: (camera) => (camera ? 'Held chords that slowly brighten and dim. Lift things to make them louder.' : 'Held chords that slowly brighten and dim, louder where the glass is tall.'),
+    wires: (_, camera) => `# Slowly brighter and dimmer
+wave(16) -> all.brightness 0.25..0.9
+any.${camera ? 'height' : 'thickness'} -> all.loudness 0.5..1` },
+  'Drum machine': { mode: 'Drums', scan: 8, cast: 'Blue', about: (camera) => (camera ? 'Show things to play drums. Every 8 beats the beat breaks for a moment.' : 'Every shape is a hit: drag them about to write a beat. Every 8 beats it breaks for a moment.'),
+    wires: () => `# The beat breaks for a moment
+every(8) -> beat.glitch 0..0.7
+wave(16) -> all.brightness 0.3..0.9` },
+  'Record player': { mode: 'Drift', cast: 'White', scan: 8, lock: true, room: 'Tape', about: (camera) => (camera ? 'Wave things about: faster is brighter, with more echo.' : 'Hold the picture and pull it back and forth, like a DJ with a record. Faster is brighter, with more echo.'),
+    also: { beat: { style: 'boombap', busy: 0.7, swing: 0.3, level: 0.75 }, tempo: { bpm: 88 }, play: { mode: 'hold' } },
+    wires: (a, camera) => `# ${camera ? 'Wave things about' : 'Pull the picture back and forth'}: faster is brighter
+${camera ? 'any' : 'playhead'}.speed -> all.brightness 0.4..1
+${camera ? 'any' : 'playhead'}.speed -> echo 0..0.6
+# Each time ${a} comes round
+${a}.appears -> chord.next` },
+};
+// An example goes by 'eg:' and its name, so it can't be taken for a mode.
+const example = (name) => (name.startsWith('eg:') && Object.hasOwn(EXAMPLES, name.slice(3)) ? EXAMPLES[name.slice(3)] : null);
+const made = (name) => example(name) || (Object.hasOwn(MODES, name) ? MODES[name] : null);
 
 // parts gives the biggest colors in the picture the parts that carry a band,
 // so it's never just a melody with nothing under it.
@@ -71,16 +112,22 @@ const GUEST_KEY = 'chromesthesia-before-link';
 
 let active = ''; // the scene last tapped
 let activeKey = ''; // how it was then, to notice changes
-let before = null; // for Undo
+let befores = []; // for Undo, the latest last
 let guest = null; // the player's own, while a shared link is open
 let gone = null; // the last scene deleted
 let fresh = null; // the starting settings
-let stock = null; // the wires a ready-made scene last put in; any others are the player's
-let kept = null; // the scene just picked, if it left the wires alone
-// The player's wires outlast ready-made scenes, and with Keep on, all of them.
-const theirs = (own) => {
-  const { settings, sound } = platform.state();
-  return sound.keepWires || (!own && !!settings.wires.trim() && settings.wires !== stock);
+let last = 'Moonrise'; // the example last picked
+let stock = null; // the wires it put in; any others are the player's
+let stockBeat = null; // and the beat it put in, as text
+let kept = null; // the scene just picked, and which of the player's things it left alone
+// The player's own beat stays when the mode changes: one they chose, or turned off.
+const theirBeat = () => JSON.stringify(platform.state().settings.beat) !== (stockBeat ?? JSON.stringify(fresh.beat));
+const theirWires = () => platform.state().settings.wires !== stock;
+const theirDrawing = () => !!platform.drawing() && !platform.plainDrawing();
+const stocked = (stay) => {
+  const { wires, beat } = platform.state().settings;
+  if (!stay.wires) stock = wires;
+  if (!stay.beat) stockBeat = JSON.stringify(beat);
 };
 
 function capture() {
@@ -101,18 +148,21 @@ const settle = () => {
 const same = () => !!activeKey && !window.desk.diff(JSON.parse(activeKey), capture(), true).length
   && (!activeDrawing || !platform.drawing() || JSON.stringify(platform.drawing()) === activeDrawing) && !renoted();
 
-// pick plays a scene by its button. wiresToo brings its wires even if the
-// player's would stay.
-async function pick(name, wiresToo = false) {
+// pick plays a scene by its button. all takes everything in it, even wires or
+// a beat that would stay.
+async function pick(name, all = false) {
   const own = name.startsWith('mine:');
-  const stay = !wiresToo && theirs(own);
-  let scene = own ? mine[name.slice(5)] : await ready(name, wiresToo);
-  const wires = platform.state().settings.wires;
-  const its = own ? scene.settings.wires : (await ready(name, true)).settings.wires;
-  if (own && stay) scene = { ...scene, boxes: undefined, settings: { ...scene.settings, wires } };
+  fresh ||= await platform.api('GET', '/api/fresh');
+  const { settings: { wires, beat }, sound } = platform.state();
+  const keepWires = !all && sound.keepWires;
+  const stay = own ? { wires: keepWires } : example(name) ? { wires: keepWires } : { wires: theirWires(), drawing: true, beat: !all && theirBeat() };
+  if (example(name)) last = name.slice(3);
+  let scene = own ? mine[name.slice(5)] : await ready(name, stay);
+  const its = own ? scene : await ready(name, { ...stay, beat: false, wires: !example(name) && stay.wires });
+  if (own && stay.wires) scene = { ...scene, boxes: undefined, settings: { ...scene.settings, wires } };
   await apply(scene, name);
-  if (!own && !stay) stock = capture().settings.wires;
-  kept = stay && its !== wires ? name : null;
+  if (!own) stocked(stay);
+  kept = stay.wires && its.settings.wires !== wires ? { name, what: 'wires' } : stay.beat && JSON.stringify(its.settings.beat) !== JSON.stringify(beat) ? { name, what: 'beat' } : null;
   draw();
   platform.play();
 }
@@ -122,13 +172,14 @@ async function apply(scene, name, song = name, link = false) {
   // Undo brings a drawing back only if this replaces it, on camera too.
   const { shapes, song: was } = platform.board();
   // Picking the same one twice changes nothing, so Undo still goes back to before the first.
-  const again = !link && name === active && same();
-  const from = { scene: { ...capture(), ...((scene.drawing || link) && { drawing: structuredClone(shapes) }) }, notes: window.sheet.notes(), name: active, song: was, shown: !!platform.drawing(), activeKey, activeDrawing, stock };
+  const redrawn = scene.drawing && platform.drawing() && JSON.stringify(scene.drawing) !== JSON.stringify(platform.drawing());
+  const again = !link && name === active && same() && !redrawn;
+  const from = { scene: { ...capture(), ...((scene.drawing || link) && { drawing: structuredClone(shapes) }) }, notes: window.sheet.notes(), name: active, song: was, shown: !!platform.drawing(), activeKey, activeDrawing, stock, stockBeat, last };
   if (link && !guest) {
     guest = from;
-    before = null;
+    befores = [];
     try { localStorage.setItem(GUEST_KEY, JSON.stringify(guest)); } catch { platform.notKept(); }
-  } else if (!again) before = from;
+  } else if (!again) befores = [...befores.slice(-29), from];
   if (!again) lost = active && !same() ? window.desk.diff(JSON.parse(activeKey), capture(), true) : null;
   await platform.applyScene(scene);
   // On the camera or a photo, a scene changes the sound and leaves the picture.
@@ -147,15 +198,14 @@ async function apply(scene, name, song = name, link = false) {
 
 // goBack undoes the last scene. Edits that weren't saved then still aren't.
 async function goBack() {
-  const b = before;
-  before = null;
+  const b = befores.pop();
   if (b) await restore(b);
 }
 // goHome leaves a shared link for what was here before it.
 async function goHome() {
   const b = guest;
   forgetGuest();
-  before = null;
+  befores = [];
   if (b) await restore(b);
 }
 function forgetGuest() {
@@ -171,6 +221,8 @@ async function restore(b) {
   did = lost = kept = null;
   await platform.applyScene(b.scene);
   stock = b.stock ?? stock;
+  stockBeat = b.stockBeat ?? null;
+  last = b.last ?? last;
   if (b.scene.drawing) platform.openDrawing(b.scene.drawing, b.song, b.shown);
   window.sheet.use(b.notes);
   ({ name: active, activeKey, activeDrawing } = b);
@@ -178,32 +230,49 @@ async function restore(b) {
   draw();
 }
 
-async function ready(name, wiresToo = false) {
+// ready makes up a mode or an example. stay says what is the player's own, and
+// stays: wires, beat or drawing.
+async function ready(name, stay) {
   fresh ||= await platform.api('GET', '/api/fresh');
-  const r = READY[name];
-  const names = platform.inView();
-  const seen = names.map(window.wires.token);
-  const colors = [...new Set([...seen, 'red', 'blue', 'green'])];
-  const changes = r.set(colors, names, !platform.photo());
+  const eg = example(name);
+  const mode = eg ? MODES[eg.mode] : MODES[name];
+  const now = platform.state();
+  const camera = !platform.photo();
+  const drawing = eg && platform.drawing() && !stay.drawing ? platform.exampleDrawing(name.slice(3)) : null;
+  const names = drawing ? biggest(drawing) : platform.inView();
+  const changes = { ...mode.set(names), ...eg?.also };
   const settings = {};
   for (const p of PARTS) {
     const base = structuredClone(fresh[p]);
     settings[p] = p in changes ? (typeof base === 'object' ? { ...base, ...changes[p] } : changes[p]) : base;
   }
-  const now = platform.state(); // the beat goes on under a new scene
-  settings.beat = structuredClone(now.settings.beat);
-  if (!wiresToo && theirs(false)) settings.wires = now.settings.wires;
-  return { settings, room: r.room, colors: {}, kit: now.sound.kit, levels: now.sound.levels, scan: r.scan || 16, lock: !!r.lock };
+  if (stay.beat) settings.beat = structuredClone(now.settings.beat);
+  // Wires stay with a mode, but an example's nobody has changed fit the picture.
+  const from = eg || EXAMPLES[last];
+  const a = names.includes(from.cast) || !names.length ? from.cast : names[0];
+  settings.wires = stay.wires ? now.settings.wires : from.wires(window.wires.token(a), camera);
+  return { settings, room: eg?.room || mode.room, colors: {}, kit: now.sound.kit, levels: now.sound.levels, scan: eg?.scan || 16, lock: !!eg?.lock, ...(drawing && { drawing }) };
 }
 
-// A new picture has other colors. A ready-made scene nobody has changed
+// biggest is the colors of a drawing that are on, most first, as platform.inView
+// has them once it's been looked at.
+function biggest(drawing) {
+  const size = new Map();
+  for (const { color, w, h } of drawing) size.set(color, (size.get(color) || 0) + w * h);
+  const on = new Set(platform.state().settings.colors.filter((c) => c.enabled).map((c) => c.name));
+  return [...size].filter(([name]) => on.has(name)).sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+// A new picture has other colors. A mode or example nobody has changed
 // adapts to them; anything the player made is left alone.
 async function pictureChanged() {
-  if (READY[active] && same()) {
+  if (made(active) && same()) {
     const was = capture();
-    const mineStay = theirs(false);
-    await platform.applyScene(await ready(active));
-    if (!mineStay) stock = capture().settings.wires;
+    const stay = { wires: theirWires(), beat: theirBeat(), drawing: theirDrawing() };
+    const scene = await ready(active, stay);
+    await platform.applyScene(scene);
+    if (scene.drawing && platform.drawing() && JSON.stringify(scene.drawing) !== JSON.stringify(platform.drawing())) platform.openDrawing(scene.drawing, active);
+    stocked(stay);
     settle();
     if (begun) window.desk.flash(window.desk.diff(was, capture())); // its wires now follow other colors
     draw();
@@ -223,15 +292,23 @@ async function begin() {
   if (!guest?.scene?.settings) guest = null;
   if (now?.gone?.scene?.settings) gone = now.gone;
   if (PARTS.every((p) => JSON.stringify(settings[p]) === JSON.stringify(fresh[p]))) {
-    active = 'Drift';
+    active = 'eg:Moonrise';
     stock = settings.wires;
     settle();
     await pictureChanged();
   } else { // carry on from the last visit
-    if (now?.activeKey && JSON.stringify(parsed(now.activeKey)?.settings) && (READY[now.active] || mine[String(now.active).slice(5)])) {
+    const old = now && now.stockBeat === undefined; // from before there were examples
+    if (now?.activeKey && JSON.stringify(parsed(now.activeKey)?.settings) && (made(String(now.active)) || (old && now.active === 'Scratch') || mine[String(now.active).slice(5)])) {
       ({ active, activeKey, activeDrawing } = now);
-      stock = now.stock ?? (READY[active] ? parsed(activeKey).settings.wires : null);
+      stockBeat = now.stockBeat ?? null;
+      stock = now.stock ?? (active.startsWith('mine:') ? null : parsed(activeKey).settings.wires);
       platform.board().song = now.song || '';
+      if (Object.hasOwn(EXAMPLES, now.last)) ({ last } = now);
+      const eg = { Drift: 'Moonrise', Band: 'Street', Pulse: 'Starlight', Scratch: 'Record player' }[active];
+      if (old && eg) {
+        if (same()) { last = eg; active = `eg:${eg}`; } else if (active === 'Scratch') active = '';
+        await pictureChanged();
+      }
     }
   }
   begun = true;
@@ -266,7 +343,7 @@ function draw() {
   if (naming || !begun) return;
   if (pressing) { owed = true; return; }
   owed = false;
-  try { localStorage.setItem(NOW_KEY, JSON.stringify({ active, activeKey, activeDrawing, stock, song: platform.board().song, gone })); } catch { /* private window */ }
+  try { localStorage.setItem(NOW_KEY, JSON.stringify({ active, activeKey, activeDrawing, stock, stockBeat, last, song: platform.board().song, gone })); } catch { /* private window */ }
   const changed = active && !same();
   const own = active.startsWith('mine:') && active.slice(5);
   const row = (text, ...chips) => {
@@ -274,14 +351,16 @@ function draw() {
     e.append(Object.assign(document.createElement('h2'), { textContent: text }), ...chips);
     return e;
   };
+  const camera = !platform.photo();
   $('scenes').replaceChildren(
-    row('Start from', ...Object.keys(READY).map((n) => chip(n, active === n, READY[n].about(!platform.photo()), () => pick(n)))),
+    row('Modes', ...Object.keys(MODES).map((n) => chip(n, active === n || example(active)?.mode === n, MODES[n].about(camera), () => pick(n)))),
+    row('Examples', ...Object.keys(EXAMPLES).map((n) => chip(n, active === `eg:${n}`, EXAMPLES[n].about(camera), () => pick(`eg:${n}`)))),
     row('My scenes',
       ...Object.keys(mine).map((n) => chip(n, active === `mine:${n}`, 'Your scene', () => pick(`mine:${n}`))),
       chip('+ Save this', null, 'Keep everything as it is now, with your wires and drawing', save)),
   );
   const tools = [];
-  $('scene-about').textContent = READY[active]?.about(!platform.photo()) || (own ? `Your scene${mine[own].drawing ? ', with its drawing' : ''}.` : 'Your own mix. Save it to come back to it.');
+  $('scene-about').textContent = made(active)?.about(camera) || (own ? `Your scene${mine[own].drawing ? ', with its drawing' : ''}.` : 'Your own mix. Save it to come back to it.');
   // Each change is a way to the control that holds it.
   const say = (text, list = [], after = '') => {
     const p = Object.assign(document.createElement('span'), { className: 'muted', textContent: text });
@@ -304,13 +383,13 @@ function draw() {
     const still = quiet.length ? ` ${quiet.join(' and ')} ${quiet.length > 1 ? 'are' : 'is'} still off.` : '';
     say('It set:', did, lost?.length ? `. That replaced your ${lost.map((c) => c.name.toLowerCase()).join(', ')}; Undo brings ${lost.length > 1 ? 'them' : 'it'} back.${still}` : still && `.${still}`);
   }
-  if (kept && kept === active) {
-    say(platform.state().sound.keepWires ? 'Your wires stayed, because Keep is on.' : 'Your wires stayed.');
-    tools.push(chip(`Use ${own ? `the ones in “${own}”` : `${active}’s`} instead`, null, 'Undo brings yours back', () => pick(active, true)));
+  if (kept?.name === active) {
+    say(`Your ${kept.what} stayed${kept.what === 'wires' ? ', because Keep is on' : ''}.`);
+    tools.push(chip(`Use ${own ? `the ones in “${own}”` : `${active.replace('eg:', '')}’s`} instead`, null, 'Undo brings yours back', () => pick(active, true)));
   }
   if (own && changed) tools.push(chip(`Update “${own}”`, null, '', () => { mine[own] = { ...(mine[own].drawing && { drawing: mine[own].drawing }), ...withDrawing() }; keep(); settle(); draw(); }));
   if (own && mine[own].drawing && !platform.drawing()) tools.push(chip('Open its drawing', null, 'Go to the canvas', () => { platform.openDrawing(mine[own].drawing, active); settle(); draw(); }));
-  if (before) tools.push(chip('Undo', null, 'Back to how it was before the last scene', goBack));
+  if (befores.length) tools.push(chip('Undo', null, 'Back to how it was before the last scene', goBack));
   if (gone) tools.push(chip(`Bring back “${gone.name}”`, null, 'The scene you deleted', bringBack));
   if (own) { // off to the side, away from what's used while playing
     const aside = document.createElement('span');
@@ -385,7 +464,7 @@ function name(id) {
       keep();
       active = `mine:${to}`;
       platform.board().renamed(`mine:${id}`, active);
-      for (const b of [before, guest]) if (b?.name === `mine:${id}`) b.name = active;
+      for (const b of [...befores, guest]) if (b?.name === `mine:${id}`) b.name = active;
     }
     draw();
   };
@@ -475,5 +554,8 @@ async function open() {
   }
 }
 
-window.scenes = { draw, open, begin, pictureChanged };
+// itsDrawing is the last example's drawing, for Start over.
+const itsDrawing = () => platform.exampleDrawing(last);
+
+window.scenes = { itsDrawing, draw, open, begin, pictureChanged };
 })();

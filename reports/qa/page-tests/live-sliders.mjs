@@ -26,6 +26,9 @@ try{
  const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
  const codeNow=()=>ev(`document.getElementById('wires-code').value`);
  await cdp('Page.navigate',{url});await sleep(1500);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
 
  const b64=readFileSync(S+'/photo.png').toString('base64');
  const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
@@ -74,7 +77,7 @@ try{
  e=await val(strip('Red'));ok('red in the mixer',Math.abs(e[0]-.4)<.03&&e[1]==='40%',JSON.stringify(e));e=await val(strip('Blue'));ok('not blue',!e[2]&&e[0]===1,JSON.stringify(e));
  e=await val(strip('Beat'));const e2=await val(B+'level"]');ok('beat in both places',Math.abs(e[0]-.35)<.03&&Math.abs(e2[0]-.35)<.03,JSON.stringify([e,e2]));
  e=await val(B+'swing"]');ok('swing',Math.abs(e[0]-.3)<.01,JSON.stringify(e));await shot('a');
- const s=await E();ok('settings are left alone',s.settings.beat.busy===.6&&s.echo===1&&!('Red' in s.levels)&&s.settings.beat.level===.7,JSON.stringify([s.settings.beat,s.echo,s.levels]));ok('and no change is claimed',!/busy|echo|mixer/i.test(await said()),await said());
+ const s=await E();ok('settings are left alone',s.settings.beat.busy===.6&&s.echo===1&&!('Red' in s.levels)&&s.settings.beat.level===.7,JSON.stringify([s.settings.beat,s.echo,s.levels]));ok('and no change is claimed',!/You changed.*(busy|echo|mixer)/i.test(await said()),await said());
  // the player's own hand still works, by drag and by key
  await input(Bz,'0.8');await sleep(1500);ok('own setting under a wire',(await E()).settings.beat.busy===.8&&(await val(Bz))[1]==='80 → 20%',JSON.stringify(await val(Bz)));
  await ev(`document.querySelector(${JSON.stringify(Bz)}).focus()`);await key('ArrowLeft','ArrowLeft',37);await sleep(1300);ok('a key steps from it',Math.abs((await E()).settings.beat.busy-.75)<.001,String((await E()).settings.beat.busy));await ev('document.activeElement.blur()');

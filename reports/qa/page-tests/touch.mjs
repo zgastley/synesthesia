@@ -62,7 +62,7 @@ try{
  const s=JSON.parse(await ev(`JSON.stringify(${D}.board.shapes.at(-1))`));ok('touch drop',await n()===n0+1&&s.kind==='star'&&Math.abs(s.x-900)<12&&Math.abs(s.y-(250-44*1280/await ev(`document.getElementById('overlay').clientWidth`)))<12/* it's held above the finger */,JSON.stringify(s));
  await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
  // code
- await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=code]').click()`);await sleep(300);
+ await ev(`document.getElementById('wires').open=true;document.getElementById('code-card').hidden&&document.getElementById('code-open').click()`);await sleep(300);
  let t=await codeNow();const line=k=>t.split('\n').find(l=>l.trim().startsWith(k));console.log(line('shape ='),'|',line('line_crosses_in'),'|',line('line_on_camera'));
  t=t.replace(line('shape ='),line('shape =').replace(/100%/,'40%')).replace(line('line_on_camera'),line('line_on_camera').replace(/none/,'2 bars')).replace(line('line_crosses_in'),line('line_crosses_in').replace(/4 bars/,'none'));
  await ev(`document.getElementById('wires-code').focus()`);await type(t);await sleep(1000);await ev('document.activeElement.blur()');

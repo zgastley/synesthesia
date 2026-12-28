@@ -146,7 +146,9 @@ let view = 'patch';
 try { view = Object.keys(VIEWS).find((v) => VIEWS[v] === localStorage.getItem(VIEW_KEY)) || 'patch'; } catch { /* patch */ }
 // Cables need some room, so a very narrow panel gets the list.
 const roomy = () => $('wires').clientWidth >= 290;
-const showing = () => (view === 'patch' && !roomy() ? 'builder' : view);
+// In the browser version the code is the whole piece, so it has a place of its
+// own on the page (sheet.js) and isn't one of these.
+const showing = () => { const v = window.sheet && view === 'code' ? 'patch' : view; return v === 'patch' && !roomy() ? 'builder' : v; };
 
 const token = (color) => color.toLowerCase().replace(/[ -]/g, '_');
 const num = (n) => String(Number(n.toFixed(2)));
@@ -602,7 +604,7 @@ $('wires-copy').onclick = async () => {
   );
 }
 $('wires-undo').onclick = () => {
-  if (window.sheet?.view().undo) { window.sheet.undo(); return; }
+  if (before === null) return;
   const back = before;
   before = null;
   editing = 0;
@@ -729,11 +731,12 @@ function draw() {
   document.querySelectorAll('#wires [data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === showing()));
   const patched = showing() === 'patch';
   document.querySelector('#wires [data-view=patch]').hidden = !roomy();
-  $('wires-builder').hidden = view === 'code';
+  $('wires-builder').hidden = showing() === 'code';
   $('wires-patch').hidden = !patched;
   $('wires-about').hidden = patched;
-  $('wires-coder').hidden = view !== 'code';
-  $('wires-undo').hidden = !sheet.undo && (before === null || before === code);
+  if (!window.sheet) $('wires-coder').hidden = view !== 'code';
+  if ($('code-undo')) $('code-undo').hidden = !sheet.undo;
+  $('wires-undo').hidden = before === null || before === code;
   if (box.value !== sheet.text) {
     const spot = [box.selectionStart, box.selectionEnd].map((i) => { const up = box.value.slice(0, i).split('\n'); return [up.length - 1, up.at(-1).length]; });
     const top = box.scrollTop;
@@ -769,7 +772,7 @@ function draw() {
     b.type = 'button';
     b.textContent = (e.line && !inBuilder ? `Line ${e.line}: ` : '') + e.text + (inBuilder ? ' (fix in Code)' : '');
     b.onclick = () => { // go to it
-      view = 'code';
+      if (window.sheet) window.sheet.show(true); else view = 'code';
       draw();
       const at = sheet.text.split('\n').slice(0, e.line - 1).join('\n').length + (e.line > 1 ? 1 : 0);
       box.focus();

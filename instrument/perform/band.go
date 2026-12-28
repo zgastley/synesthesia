@@ -101,6 +101,10 @@ func (p *Performer) stepBand(now time.Time, s *settings.Settings, clk *clock.Clo
 	}
 }
 
+// justLate is how long after a step still counts as on it. It's too short to
+// hear as late.
+const justLate = 45 * time.Millisecond
+
 // bandEnter starts a newly playing object: its first note(s) at the next
 // step on the grid, or now.
 func (p *Performer) bandEnter(now time.Time, s *settings.Settings, clk *clock.Clock, part settings.Part, o track.Object, b *bandObj) {
@@ -112,6 +116,13 @@ func (p *Performer) bandEnter(now time.Time, s *settings.Settings, clk *clock.Cl
 		return
 	}
 	at := partStart(now, clk, part)
+	if onPartGrid(clk, part) {
+		// Something met just after a step belongs to it: a shape drawn on the
+		// beat is always seen a picture late.
+		if _, step := clk.NextBoundary(now.Add(-justLate), 1/float64(part.GridDiv)); !step.After(now) {
+			at = now
+		}
+	}
 	p.bandPlay(now, at, s, part, o, b, p.pitches(s, part, b.role, p.harmonyAt(s, clk, at), o, b.zone))
 }
 

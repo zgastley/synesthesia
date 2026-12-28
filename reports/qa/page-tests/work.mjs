@@ -26,6 +26,9 @@ try{
  const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
  const codeNow=()=>ev(`document.getElementById('wires-code').value`);
  await cdp('Page.navigate',{url});await sleep(1500);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
 
  const b64=readFileSync(S+'/photo.png').toString('base64');
  const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
@@ -54,7 +57,7 @@ try{
  const put=async v=>{await ev(`document.getElementById('wires-code').focus()`);await type(v);await sleep(750)};const blur=async()=>{await ev('document.activeElement.blur()');await sleep(250)};
  const errsNow=()=>ev(`[...document.querySelectorAll('#wires-errors li')].map(l=>l.textContent).join(' | ')`);
  const sub1=(s,a,b)=>{if(!s.includes(a))throw new Error('not in text: '+a);return s.replace(a,b)};
- await sleep(500);await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=code]').click()`);await sleep(300);
+ await sleep(500);await ev(`document.getElementById('wires').open=true;document.getElementById('code-card').hidden&&document.getElementById('code-open').click()`);await sleep(300);
  const first=await codeNow();writeFileSync(S+'/sheet.txt',first);console.log(first.split('\n').length+' lines');await shot('code');
 
 
@@ -87,12 +90,12 @@ try{
  await tapOn(`document.getElementById('mute')`);await tapOn(`document.getElementById('lock-board')`);
  await ev(`document.getElementById('play').focus();1`);await hit('Tab','Tab',9);await ev(`document.getElementById('lock-board').focus();1`);const lk=await st('e.lock');await hit(' ','Space',32);ok2('with Tab, space presses the button',await st('e.lock')!==lk);await tapOn(`document.getElementById('lock-board')`);if(await st('e.lock'))await tapOn(`document.getElementById('lock-board')`);
  // delete and bring back
- await tapOn(`[...document.querySelectorAll('#scenes button')].at(-1)`);await hit('Enter','Enter',13);await tapOn(`[...document.querySelectorAll('#scenes button')].at(-1)`);await hit('Enter','Enter',13);await scene('Scene 1');await tool('Delete');await setv('echo','0.5');await reload();ok2('deleted scene still offered after a reload',await has('Bring back'));await tool('Bring back');ok2('back in its place',await ev(`[...document.querySelectorAll('#scenes button')].map(b=>b.textContent).join()`)==='Drift,Band,Pulse,Scratch,Scene 1,Scene 2,+ Save this');
+ await tapOn(`[...document.querySelectorAll('#scenes button')].at(-1)`);await hit('Enter','Enter',13);await tapOn(`[...document.querySelectorAll('#scenes button')].at(-1)`);await hit('Enter','Enter',13);await scene('Scene 1');await tool('Delete');await setv('echo','0.5');await reload();ok2('deleted scene still offered after a reload',await has('Bring back'));await tool('Bring back');ok2('back in its place',await ev(`[...document.querySelectorAll('#scenes button')].map(b=>b.textContent).join()`)==='Drift,Band,Pulse,Pluck,Chords,Drums,Moonrise,Street,Starlight,Raindrops,Stained glass,Drum machine,Record player,Scene 1,Scene 2,+ Save this');
  // names
  await tapOn(`[...document.querySelectorAll('#scenes button')].at(-1)`);await cdp('Input.insertText',{text:'Mine'});await scene('Band');ok2('one click leaves the name and picks',await st('e.settings.arrangement')==='band'&&await ev(`!!JSON.parse(localStorage['chromesthesia-scenes']).Mine`));
  await scene('Mine');await tool('Rename');await cdp('Input.insertText',{text:'Scene 1'});await hit('Enter','Enter',13);ok2('a taken name is refused aloud',(await ev(`document.getElementById('notice').innerText`)).includes('already'));
  // wires undo
- await scene('Drift');await ev(`document.getElementById('wires').open=true;1`);await ev(`document.querySelector('[data-view=code]').click()`);await ev(`(()=>{const b=document.getElementById('wires-code');b.focus();b.value=b.value.replace('tempo = 90','tempo = 91');b.dispatchEvent(new Event('input'))})()`);await sleep(700);await scene('Band');ok2('a scene click right after typing lands',await st('e.settings.arrangement')==='band');ok2('no stale wires Undo',await ev(`document.getElementById('wires-undo').hidden`));
+ await scene('Drift');await ev(`document.getElementById('wires').open=true;1`);await ev(`document.getElementById('code-card').hidden&&document.getElementById('code-open').click()`);await ev(`(()=>{const b=document.getElementById('wires-code');b.focus();b.value=b.value.replace('tempo = 90','tempo = 91');b.dispatchEvent(new Event('input'))})()`);await sleep(700);await scene('Band');ok2('a scene click right after typing lands',await st('e.settings.arrangement')==='band');ok2('no stale wires Undo',await ev(`document.getElementById('wires-undo').hidden`));
  // links
  await setv('echo','1.9');const link=await ev(`(async()=>{let l;const w=navigator.clipboard.writeText;navigator.clipboard.writeText=async x=>{l=x};document.getElementById('share').click();for(let i=0;i<30&&!l;i++)await new Promise(r=>setTimeout(r,50));return l})()`);const hash=link.slice(link.indexOf('#'));
  await scene('Pulse');await setv('echo','0.3');await chg(`s.shapes=s.shapes.slice(0,3)`);const mineNow=await st('JSON.stringify([e.settings,e.echo,e.shapes])');

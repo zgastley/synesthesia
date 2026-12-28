@@ -16,6 +16,9 @@ try{
  const shapes=()=>ev('JSON.stringify(platform.drawing())').then(JSON.parse);
  const px=([x,y])=>ev(`(()=>{const r=document.getElementById('overlay').getBoundingClientRect();return [r.x+${x}/1280*r.width,r.y+${y}/1280*r.width]})()`);
  await cdp('Page.navigate',{url});await sleep(2000);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
  const all=await shapes(),k=all.reduce((n,s,i)=>s.w<all[n].w?i:n,0),was=all[k],scale=await ev(`document.getElementById('overlay').clientWidth/1280`);
  for(const n of [1,2]){const b=(await shapes())[k];await drag(await px([b.x,b.y]),[20,14]);const a=(await shapes())[k];ok(`drag ${n} from the middle of a small shape moves it`,Math.abs(a.x-b.x-20/scale)<8&&a.w===b.w&&a.h===b.h,JSON.stringify([b,a]))}
  let b=(await shapes())[k];await drag(await px([b.x+b.w+8,b.y+b.h+8]),[15,15]);let a=(await shapes())[k];ok('its corner still resizes it',a.w>b.w&&a.x===b.x,`${b.w} to ${a.w}`);

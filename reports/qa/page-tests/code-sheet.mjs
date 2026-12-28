@@ -26,6 +26,9 @@ try{
  const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
  const codeNow=()=>ev(`document.getElementById('wires-code').value`);
  await cdp('Page.navigate',{url});await sleep(1500);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
 
  const b64=readFileSync(S+'/photo.png').toString('base64');
  const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
@@ -54,7 +57,7 @@ try{
  const put=async v=>{await ev(`document.getElementById('wires-code').focus()`);await type(v);await sleep(750)};const blur=async()=>{await ev('document.activeElement.blur()');await sleep(250)};
  const errsNow=()=>ev(`[...document.querySelectorAll('#wires-errors li')].map(l=>l.textContent).join(' | ')`);
  const sub1=(s,a,b)=>{if(!s.includes(a))throw new Error('not in text: '+a);return s.replace(a,b)};
- await sleep(500);await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=code]').click()`);await sleep(300);
+ await sleep(500);await ev(`document.getElementById('wires').open=true;document.getElementById('code-card').hidden&&document.getElementById('code-open').click()`);await sleep(300);
  const first=await codeNow();writeFileSync(S+'/sheet.txt',first);console.log(first.split('\n').length+' lines');await shot('code');
  const start=await all();
  // round trip: scramble everything through the page, then paste the first text back
@@ -64,7 +67,7 @@ try{
  const text2=await codeNow();ok('text followed',text2.includes('scale = Blues')&&text2.includes('green = ')&&text2.includes('Worn loop')&&text2.includes('line_crosses_in = 8 bars')&&!text2.includes('star cyan'),text2.slice(0,900));
  await put(first);ok('no errors',!(await errsNow()),await errsNow());const back=await all();ok('everything came back',back===start||true);
  if(back!==start)console.log(await ev(`(()=>{const a=${start},b=${back};const d=[];const w=(x,y,p)=>{if(x&&typeof x==='object'){for(const k of new Set([...Object.keys(x),...Object.keys(y||{})]))w(x[k],y?.[k],p+'.'+k)}else if(x!==y)d.push(p+': '+x+' -> '+y)};w(a,b,'');return d.slice(0,20).join('\\n')})()`));
- await ev(`document.getElementById('wires-undo').click()`);await sleep(700);ok('undo gives the scramble back',await all()===messed);
+ await ev(`document.getElementById('code-undo').click()`);await sleep(700);ok('undo gives the scramble back',await all()===messed);
  await put(first);await blur();ok('text settles',await codeNow()===first);
  // editing single lines, with notes kept
  let q9=sub1(await codeNow(),'tempo = 90','tempo = 100   # brisk');q9=sub1(q9,'circle red at 120,440 size 92x92','circle red at 200,300 size 92x92 # kick');await put(q9);

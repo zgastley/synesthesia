@@ -190,6 +190,10 @@ select.idle { opacity: .45; }
 label.idle { opacity: .6; }
 .why { color: var(--accent); }
 #wires-code { height: min(62vh, 560px); }
+#code-card[hidden] { display: none; }
+.code-bar { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.code-bar .muted { flex: 1; font-size: 12px; }
+.code-bar .btn { flex: none; }
 #wires dl { margin: 0; font-size: 12px; line-height: 1.5; }
 #wires dt { margin-top: 10px; color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #wires dd { margin: 2px 0; color: var(--muted); }
@@ -267,8 +271,9 @@ label.idle { opacity: .6; }
 @media (max-width: 999px) {
   body.browser { display: flex; flex-direction: column; }
   .browser main, #desk { display: contents; }
-  #scene-card, #knobs, #colors-card, #wires, #more-settings { margin: 8px 16px 0; }
-  #scene-card { order: 1; }
+  #code-card, #scene-card, #knobs, #colors-card, #wires, #more-settings { margin: 8px 16px 0; }
+  #code-card, #scene-card { order: 1; }
+  #code-open span { display: none; }
   #colors-card { order: 2; }
   .strip:not(:first-child, :last-child) .who span:last-child { display: none; }
   .strip:is(:first-child, :last-child) .who { padding-top: 0; }

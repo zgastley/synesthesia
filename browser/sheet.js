@@ -10,6 +10,7 @@ const $ = (id) => document.getElementById(id);
 const { platform } = window;
 const { token } = window.wires;
 const KEY = 'chromesthesia-code'; // the text, if the player has written notes in it
+const OPEN_KEY = 'synesthesia-code-open';
 const LONGEST = 60000;
 
 // ---- how values are written ----
@@ -495,10 +496,11 @@ window.sheet = {
   },
   // Something on the page changed.
   refresh() {
-    if (drawing || $('wires-coder').hidden || !$('wires').open) return;
+    if (drawing || $('code-card').hidden) return;
     drawing = requestAnimationFrame(() => { drawing = 0; window.wires.draw(); });
   },
   async undo() {
+    if (!before) return;
     const s = before;
     before = null;
     errors = notes = [];
@@ -513,6 +515,17 @@ window.sheet = {
     show();
   },
   forget() { before = null; },
+  show(on, quietly = false) {
+    $('code-card').hidden = !on;
+    $('code-open').setAttribute('aria-pressed', on);
+    try { if (on) localStorage.setItem(OPEN_KEY, '1'); else localStorage.removeItem(OPEN_KEY); } catch { /* not remembered */ }
+    if (ready()) window.wires.draw();
+    if (!on || quietly) return;
+    // On a phone the picture stays put over the top of the page.
+    const over = ['sticky', 'fixed'].includes(getComputedStyle($('screen')).position) ? $('screen').offsetHeight : 0;
+    const top = $('code-card').getBoundingClientRect().top;
+    if (over || top < 0 || top > innerHeight * 0.6) window.scrollBy({ top: top - over - 8, behavior: 'smooth' });
+  },
   // The player's notes, as the whole text they're in; '' if there are none.
   notes() {
     if (!ready()) return '';
@@ -538,7 +551,26 @@ window.sheet = {
   },
 };
 
-$('wires').addEventListener('toggle', () => window.sheet.refresh());
+// ---- where it is ----
+// A button at the top of the page opens it, above everything it describes.
+{
+  const card = Object.assign(document.createElement('section'), { id: 'code-card', className: 'card', hidden: true });
+  const bar = Object.assign(document.createElement('div'), { className: 'code-bar' });
+  const undo = Object.assign(document.createElement('button'), { type: 'button', id: 'code-undo', className: 'btn', textContent: 'Undo', hidden: true, onclick: () => window.sheet.undo() });
+  const close = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Close', onclick: () => { window.sheet.show(false); $('code-open').focus(); } });
+  bar.append(Object.assign(document.createElement('h2'), { textContent: 'Code' }), Object.assign(document.createElement('span'), { className: 'muted', textContent: 'Everything on the page, as text you can edit, copy or send.' }), undo, close);
+  card.append(bar, $('wires-coder'));
+  $('scene-card').before(card);
+  $('wires-coder').hidden = false;
+  document.querySelector('#wires [data-view=code]').remove();
+  const open = Object.assign(document.createElement('button'), { type: 'button', id: 'code-open', className: 'btn', title: 'Everything on the page, as text' });
+  open.append('</>', Object.assign(document.createElement('span'), { textContent: ' Code' }));
+  open.setAttribute('aria-label', 'Code');
+  open.setAttribute('aria-pressed', 'false');
+  open.setAttribute('aria-controls', 'code-card');
+  open.onclick = () => window.sheet.show(card.hidden);
+  $('share').before(open);
+}
 box.addEventListener('focus', () => { before = null; });
 box.addEventListener('blur', () => { if (typed) { clearTimeout(typing); run(code); } else show(); });
 
@@ -587,5 +619,7 @@ help.addEventListener('toggle', () => { // what each setting takes, from the lin
   }
   help.append(Object.assign(document.createElement('p'), { textContent: 'Everything else:' }), dl);
 });
-if (ready()) window.wires.draw();
+let wasOpen = false;
+try { wasOpen = !!localStorage.getItem(OPEN_KEY); } catch { /* closed */ }
+if (wasOpen) window.sheet.show(true, true); else if (ready()) window.wires.draw();
 })();

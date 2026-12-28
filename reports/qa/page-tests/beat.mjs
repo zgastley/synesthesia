@@ -26,6 +26,9 @@ try{
  const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
  const codeNow=()=>ev(`document.getElementById('wires-code').value`);
  await cdp('Page.navigate',{url});await sleep(1500);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
 
  const b64=readFileSync(S+'/photo.png').toString('base64');
  const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
@@ -86,7 +89,7 @@ try{
  await ev(`if(${D}.deck.on)document.getElementById('line').click()`);await sleep(500);await hook();await sleep(2500);
  h=(await hits()).filter(x=>x[1]==='Beat');ok('beat without a line',h.length>5,h.length);
  // wires + code
- await ev(`document.getElementById('wires').open=true;document.querySelector('[data-view=code]').click()`);await sleep(300);
+ await ev(`document.getElementById('wires').open=true;document.getElementById('code-card').hidden&&document.getElementById('code-open').click()`);await sleep(300);
  let c=await codeNow();ok('[beat] in code',/\[beat\]/.test(c)&&/beat_kick = x\.x\./.test(c)&&/beats_per_bar = 4/.test(c));
  const put=async v=>{await ev(`document.getElementById('wires-code').focus()`);await type(v);await sleep(900);await ev('document.activeElement.blur()');await sleep(300)};
  await put(c.replace(/^beat = .*$/m,'beat = trap').replace(/^beat_busy = .*$/m,'beat_busy = 90%').replace(/^beat_kit = .*$/m,'beat_kit = goes with the sound').replace(/^beats_per_bar = .*$/m,'beats_per_bar = 5').replace('[wires]','[wires]\nwave(4) -> beat.busy\nany.appears -> beat.fill'));

@@ -26,6 +26,9 @@ try{
  const type=v=>ev(`(()=>{const e=document.getElementById('wires-code');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input'))})()`);
  const codeNow=()=>ev(`document.getElementById('wires-code').value`);
  await cdp('Page.navigate',{url});await sleep(1500);
+ // The drawing and wires these steps were written for, with no beat.
+ await ev(`(async()=>{const b=platform.board();platform.openDrawing(b.constructor.OLD_START,b.song);window.panel.use(await platform.api('PATCH','/api/settings',{beat:{style:'off',busy:0.6,swing:0,level:0.7},wires:'# Drag the picture fast:\\nplayhead.speed -> all.brightness 0.5..1\\n# Lift something green:\\ngreen.height -> blue.brightness'}))})()`);await sleep(600);
+
 
  const b64=readFileSync(S+'/photo.png').toString('base64');
  const open=(b,name)=>ev(`(async()=>{const u=Uint8Array.from(atob(${JSON.stringify(b)}),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([u],'${name}',{type:'image/png'}));const i=document.getElementById('photo-file');i.files=dt.files;i.dispatchEvent(new Event('change'))})()`);
@@ -79,9 +82,9 @@ try{
  await ev(`document.querySelector('.strip input[aria-label="Red level"]').dispatchEvent(new Event('dblclick',{bubbles:true}))`);await sleep(200);ok('double-click resets',!('Red' in (await E()).levels));
  await cdp('Page.reload');await sleep(2000);ok('kept after a reload',await ev(`document.querySelector('.strip input[aria-label="Blue level"]').value`)==='0');
  // code
- await ev(`[...document.querySelectorAll('.wires-bar button, #wires button')].find(b=>/Code/.test(b.textContent)).click()`);await sleep(500);
- const code=()=>ev(`document.querySelector('#wires textarea').value`);ok('in the code',/^blue = on, 0%$/m.test(await code()),(await code()).match(/^blue.*$/m)?.[0]);
- await ev(`(()=>{const t=document.querySelector('#wires textarea');t.focus();t.value=t.value.replace(/^blue = on, 0%$/m,'blue = on, Glass, 130%');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await sleep(1500);e=await E();ok('from the code',e.levels.Blue===1.3&&!!e.colors.Blue,JSON.stringify([e.levels,e.colors]));
+ await ev(`document.getElementById('code-open').click()`);await sleep(500);
+ const code=()=>ev(`document.querySelector('#wires-code').value`);ok('in the code',/^blue = on, 0%$/m.test(await code()),(await code()).match(/^blue.*$/m)?.[0]);
+ await ev(`(()=>{const t=document.querySelector('#wires-code');t.focus();t.value=t.value.replace(/^blue = on, 0%$/m,'blue = on, Glass, 130%');t.dispatchEvent(new Event('input',{bubbles:true}))})()`);await sleep(1500);e=await E();ok('from the code',e.levels.Blue===1.3&&!!e.colors.Blue,JSON.stringify([e.levels,e.colors]));
  ok('fits',await ev(`document.documentElement.scrollWidth<=innerWidth`));await ev('document.activeElement.blur()');await ev(`document.getElementById('mixer').scrollIntoView({block:'end'})`);await sleep(300);await shot('b');
  console.log(errs.length?'ERRORS '+errs.join('\n'):'no page errors');console.log('bad '+bad);
 
