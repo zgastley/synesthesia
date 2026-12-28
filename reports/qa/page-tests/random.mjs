@@ -4,10 +4,10 @@
 import { spawn } from 'node:child_process'; import { writeFileSync, mkdtempSync } from 'node:fs';
 const S=process.argv[2], url=process.argv[3], [W,H]=(process.argv[4]||'1360x900').split('x').map(Number), tag=process.argv[5]||'rnd';
 const port=9900+Math.floor(Math.random()*90), sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-const ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${mkdtempSync(S+'/prof-')}`,'--no-first-run','--mute-audio','--hide-scrollbars','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','about:blank'],{stdio:'ignore'});
+const ch=spawn(process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${mkdtempSync(S+'/prof-')}`,'--no-first-run','--mute-audio','--hide-scrollbars','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','about:blank'],{stdio:'ignore'});
 let bad=0; const ok=(what,yes,more='')=>{ if(!yes)bad++; console.log(yes?'ok  ':'FAIL',what,yes?'':more); };
 try{
- let t; for(let i=0;i<50&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
+ let t; for(let i=0;i<200&&!t;i++){await sleep(200); try{t=(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
  const ws=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>ws.onopen=r); let id=0; const wait=new Map(), errs=[];
  ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.id)wait.get(m.id)?.(m); else if(m.method==='Runtime.exceptionThrown')errs.push(m.params.exceptionDetails.exception?.description)};
  const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});

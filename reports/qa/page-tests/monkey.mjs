@@ -8,13 +8,13 @@ import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs
 const [, , S, url, size = '1280x900', tag = 'mk1', seconds = '60', source = ''] = process.argv; const [W, H] = size.split('x').map(Number);
 let seed = Number(tag.replace(/\D/g, '')) || 1; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const port = 10000 + Math.floor(Math.random() * 900);
-const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(`${S}/prof-`)}`, '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${S}/cam.mjpeg`, `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
+const ch = spawn(process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(`${S}/prof-`)}`, '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${S}/cam.mjpeg`, `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 let moves = 0; let reloads = 0; let bad = 0; const said = new Set();
 const fail = (n, x) => { if (said.has(n + x)) return; said.add(n + x); bad++; console.log(`FAIL ${n}: ${x}`); };
 const did = [];
 try {
-  let t; for (let i = 0; i < 50 && !t; i++) { await sleep(200); try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page'); } catch { /* not yet */ } }
+  let t; for (let i = 0; i<200&&!t; i++) { await sleep(200); try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page'); } catch { /* not yet */ } }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
   let id = 0; const wait = new Map();
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) wait.get(m.id)?.(m); else if (m.method === 'Page.javascriptDialogOpening') ws.send(JSON.stringify({ id: ++id, method: 'Page.handleJavaScriptDialog', params: { accept: rnd() < 0.5, promptText: `Mine ${moves}` } })); else if (m.method === 'Runtime.exceptionThrown') fail('exception', `${(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 400)} after ${did.slice(-6).join(' | ')}`); else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') fail('logged', m.params.entry.text); };

@@ -346,7 +346,7 @@ make run ARGS="-replay recordings/x.jsonl"  # play back a recorded session, no c
 | Problem | Try |
 |---|---|
 | No sound | Look at the bottom of the picture, where the page says why it's quiet. Then check Mute and your system volume. If you're using MIDI ports, the sound comes from your DAW |
-| It says the computer can't keep up | It's playing fewer notes so the sound doesn't cut out. Close other programs, remove a layer, or switch off colors you don't need |
+| It says this device can't keep up | It's playing fewer notes so the sound doesn't cut out. Close other apps, remove a layer, or switch off colors you don't need |
 | The camera won't start | Allow it in the browser's site settings, and close other apps using it |
 | Everything is playing at once | Switch off colors you don't need. Then raise **More settings → Detection → Smallest object** |
 | A color isn't found | More light. Then check it isn't switched off |

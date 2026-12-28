@@ -227,6 +227,7 @@ class Synth {
 
     const node = (make, set = {}) => {
       const n = ctx[make]();
+      this.parts?.push(n);
       // Working these out anew for each of 48,000 samples a second is most of
       // what a note costs, and 375 times sounds the same.
       if (make === 'createOscillator' || make === 'createBiquadFilter') n.detune.automationRate = 'k-rate';
@@ -239,6 +240,7 @@ class Synth {
     };
     this.node = node;
     const always = this.always = []; // what never stops by itself
+    this.parts = []; // all that's made here, for close
 
     this.bus = node('createGain'); // melodic parts and drums
     this.ducked = node('createGain'); // parts that make way for the kick
@@ -325,6 +327,8 @@ class Synth {
     this.limiter = limiter;
     this.scratch = null; // see loadScratch
     this.setRoom('Dusk', 90);
+    this.fixed = this.parts;
+    this.parts = null; // notes come and go by themselves
   }
 
   // close ends it for good, leaving the audio context to the others.
@@ -332,7 +336,10 @@ class Synth {
     this.closed = true;
     this.silence();
     for (const w of [this.scratch, this.glitcher]) w?.port.postMessage('end');
-    this.meter.disconnect();
+    // All of it, one by one: a meter is worked out even when it leads nowhere,
+    // with everything before it, and Safari goes on paying for that in full.
+    for (const n of [...this.fixed, this.scratch, this.glitcher]) n?.disconnect();
+    this.reverb.buffer = null;
     for (const s of this.always) s.stop();
     for (const c of this.touches.values()) { c.bend.stop(); c.press.stop(); }
     for (const p of this.ports.values()) for (const s of [p.loud, p.dark, p.open, p.edge, p.bend, p.heard]) s.stop();
@@ -511,9 +518,12 @@ class Synth {
   follow(env, pairs) {
     for (const [from, to] of pairs) from.connect(to);
     const before = env.letGo;
+    let gone = false;
     env.letGo = () => {
+      if (gone) return;
+      gone = true;
       before?.();
-      for (const [from, to] of pairs) from.disconnect(to);
+      if (!this.closed) for (const [from, to] of pairs) from.disconnect(to);
     };
   }
 
@@ -572,7 +582,10 @@ class Synth {
         while (pitch > 50) pitch -= 12;
         while (pitch < 28) pitch += 12;
       }
+      const made = this.made = { parts: [], undo: [], strips: 0 };
+      this.parts = made.parts;
       const voice = play(this, t, 440 * 2 ** ((pitch - 69) / 12), v, note);
+      this.parts = null;
       if (voice) this.voices.set(key, Object.assign(voice, { object, dressed: this.dressed }));
       this.makeRoom();
     } else if (kind === 0x80 || kind === 0x90) {
@@ -585,6 +598,20 @@ class Synth {
     v?.stop(t);
     if (v?.dressed?.note) v.dressed.note.fading = true;
     if (this.voices.delete(key)) this.makeRoom();
+  }
+
+  // tidy takes a finished note apart. Safari goes on working out all that's
+  // connected, heard or not, until it next clears its memory, and on a phone
+  // that can be minutes: by then the notes long gone cost more than those playing.
+  tidy(made) {
+    if (made.done) return;
+    made.done = true;
+    if (!this.closed) for (const undo of made.undo) undo();
+    for (const n of made.parts) {
+      n.disconnect();
+      if (n.stop) try { n.stop(); } catch { /* it never started */ }
+    }
+    made.parts = made.undo = [];
   }
 
   silence() {
@@ -631,26 +658,34 @@ class Synth {
     place.connect(this.port.meter);
     if (echo) place.connect(this.node('createGain', { gain: echo * this.kit.echo })).connect(this.echoIn);
     if (reverb) place.connect(this.node('createGain', { gain: reverb * this.kit.reverb })).connect(this.reverbIn);
-    const { sounding } = this;
+    const { sounding, made } = this;
+    made.strips++;
     const note = this.dressed.note = { beat: this.port === this.ports.get(this.beatPort), fading: false, cut: () => {
       for (const [key, v] of this.voices) if (v.dressed?.note === note) this.voices.delete(key);
       loud.gain.cancelScheduledValues(this.ctx.currentTime);
       loud.gain.setTargetAtTime(0, this.ctx.currentTime, 0.008);
-      setTimeout(() => place.disconnect(), 80); // what leads nowhere isn't worked out
+      setTimeout(() => { env.letGo(); this.tidy(made); }, 80);
     } };
     sounding.notes.add(note);
     const before = env.letGo;
-    env.letGo = () => { before(); sounding.notes.delete(note); };
+    let gone = false;
+    env.letGo = () => {
+      if (gone) return;
+      gone = true;
+      before();
+      sounding.notes.delete(note);
+      if (--made.strips === 0) setTimeout(() => this.tidy(made), 300); // the last of it has died away by then
+    };
     return env;
   }
 
   osc(t, type, freq, detune = 0) {
     const o = this.node('createOscillator', { type, frequency: freq, detune });
-    // Let go when it ends, or these would hold on to every note ever played.
+    // Let go with the note, or these would hold on to every one ever played.
     for (const from of [this.wobble, this.port.bend, this.hand?.bend]) {
       if (!from) continue;
       from.connect(o.detune);
-      o.addEventListener('ended', () => from.disconnect(o.detune));
+      this.made.undo.push(() => from.disconnect(o.detune));
     }
     o.start(t);
     return o;
@@ -1377,8 +1412,7 @@ const INSTRUMENTS = {
     env.gain.linearRampToValueAtTime(level, t + 0.012);
     env.gain.setTargetAtTime(level * 0.8, t + 0.012, 0.4);
     const saw = s.osc(t, 'sawtooth', f);
-    const late = s.ctx.createDelay(0.1);
-    late.delayTime.value = Math.min(0.05, 0.27 / f);
+    const late = s.node('createDelay', { delayTime: Math.min(0.05, 0.27 / f) });
     const width = s.lfo(t, rand(0.3, 0.45));
     width.connect(s.gain(Math.min(0.02, 0.1 / f))).connect(late.delayTime);
     const filter = s.node('createBiquadFilter', { type: 'lowpass', Q: 1.5 });
