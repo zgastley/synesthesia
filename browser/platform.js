@@ -117,7 +117,21 @@ const handlers = {
 };
 worker.onmessage = ({ data }) => handlers[data.type](data);
 worker.onerror = () => handlers.crash({ error: "The instrument couldn't load." });
-worker.postMessage({ type: 'start', saved: store.get(SETTINGS_KEY) || '' });
+// Black, white and grays used to start out off. Settings from then that never
+// touched them get them once; after that they're the player's to turn off.
+const isPlain = (c) => Math.max(...c.rgb) - Math.min(...c.rgb) < 40;
+function withGrays(saved) {
+  if (store.get('synesthesia-grays')) return saved;
+  store.set('synesthesia-grays', '1');
+  try {
+    const s = JSON.parse(saved);
+    const grays = s.colors.filter(isPlain);
+    if (grays.some((c) => c.enabled)) return saved;
+    for (const c of grays) c.enabled = true;
+    return JSON.stringify(s);
+  } catch { return saved; }
+}
+worker.postMessage({ type: 'start', saved: withGrays(store.get(SETTINGS_KEY) || '') });
 
 // later is a timer the browser leaves alone. It slows a page's own to one a
 // second when the page is hidden or covered, as it is behind a DAW, but not a
@@ -1654,8 +1668,7 @@ function renderSounds() {
   };
   // Colors keep their places when they're off. Black, white and grays, mostly
   // walls and clothes, only take one up when they're on.
-  const plain = (c) => Math.max(...c.rgb) - Math.min(...c.rgb) < 40;
-  const rows = [...settings.colors.filter((c) => !plain(c)), ...settings.colors.filter((c) => plain(c) && c.enabled)];
+  const rows = [...settings.colors.filter((c) => !isPlain(c)), ...settings.colors.filter((c) => isPlain(c) && c.enabled)];
   box.replaceChildren(...rows.map((c) => {
     const row = el('<div class="color-row"><span class="name"></span></div>');
     const alone = solo.includes(c.name);
@@ -1711,7 +1724,7 @@ function renderSounds() {
     return row;
   }));
   if (at) box.querySelector(`[data-color="${at.closest('[data-color]').dataset.color}"] button${at.matches('.solo') ? '.solo' : ''}`)?.focus({ focusVisible: at.matches(':focus-visible') });
-  const offs = settings.colors.filter((c) => !c.enabled && plain(c));
+  const offs = settings.colors.filter((c) => !c.enabled && isPlain(c));
   $('colors-off').replaceChildren(...(offs.length ? ['Also off:', ...offs.map((c) => square(c, 'Turn on'))] : []));
 }
 

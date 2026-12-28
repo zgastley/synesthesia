@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"image"
 	"math"
+	"slices"
 	"strings"
 	"syscall/js"
 	"time"
@@ -76,7 +77,6 @@ func initial(saved, v1Colors string) (settings.Settings, error) {
 		if s, err := settings.Parse([]byte(saved)); err == nil && len(s.Colors) > 0 {
 			if !strings.Contains(saved, `"height_pitch"`) { // from before these were the starting settings
 				s.Play.HeightPitch = true
-				graysOff(s.Colors)
 			}
 			goldIsYellow(s.Colors)
 			return forBrowser(s), nil
@@ -91,7 +91,9 @@ func initial(saved, v1Colors string) (settings.Settings, error) {
 	s.Tempo.BPM = 90
 	s.Detection.ProcessWidth = 640
 	s.Play.HeightPitch = true
-	graysOff(s.Colors)
+	for i := range s.Colors {
+		s.Colors[i].Enabled = true
+	}
 	s.Wires = `# What you do -> what it changes
 # Drag the picture fast:
 playhead.speed -> all.brightness 0.5..1
@@ -114,13 +116,9 @@ func goldIsYellow(colors []settings.Color) {
 	}
 }
 
-// graysOff turns off black, white and grays: mostly walls, clothes and shadows.
-func graysOff(colors []settings.Color) {
-	for i, c := range colors {
-		if max(c.RGB[0], c.RGB[1], c.RGB[2])-min(c.RGB[0], c.RGB[1], c.RGB[2]) < 40 {
-			colors[i].Enabled = false
-		}
-	}
+// plain reports whether a color is black, white or a gray.
+func plain(c settings.Color) bool {
+	return max(c.RGB[0], c.RGB[1], c.RGB[2])-min(c.RGB[0], c.RGB[1], c.RGB[2]) < 40
 }
 
 // forBrowser turns off what a page can't do: follow another program's clock.
@@ -170,6 +168,11 @@ func (a *app) look(now time.Time) {
 		look.Detection.ProcessWidth = 0
 		a.det.Still = true
 		a.photo = a.det.Detect(a.buf, a.photoW, a.photoH, now, &look)
+		if !a.eng.Drawing { // nothing is too big in a photo, but what's behind it all isn't an object
+			a.photo = a.photo.WithoutBackground(func(name string) bool {
+				return slices.ContainsFunc(s.Colors, func(c settings.Color) bool { return c.Name == name && plain(c) })
+			})
+		}
 		a.photoSettings = s
 		a.eng.RecordStage("detect", time.Since(now))
 	}

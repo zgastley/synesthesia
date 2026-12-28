@@ -43,7 +43,8 @@ pick a color to repaint it. **Copy** adds another one a few beats along. **Lock 
 them still, so dragging anywhere pulls the line back and forth like a record.
 
 **Camera** plays whatever you hold up. Bright, solid colors in decent light work best. It will
-also play your orange wall. To stop that, click the orange square under the picture.
+also play your orange wall. To stop that, click the orange square under the picture. Black, white
+and grays play too, so do the same if a shadow or a shirt gets in the way.
 
 **Photo** plays a picture from your computer, and you can scratch that too.
 
