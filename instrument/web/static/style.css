@@ -169,7 +169,13 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .node .head, .node .sock { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; }
 .node .sock { height: 22px; color: var(--muted); }
 .node .sock:not(.used) { display: none; }
-.node.open .sock { display: flex; }
+.node.open > .sock { display: flex; }
+/* A layer's box, in Master, with a box in it for each of its colors. */
+.node .node, .patch-bay.free .node .node { position: relative; width: auto; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.node .inner:not(.wired) { display: none; }
+.node.open > .inner { display: block; }
+.node .inner .head, .node .inner .sock { padding-inline: 20px 12px; }
+.node .inner .sock { padding-left: 34px; }
 .node .sock > span:first-child, .node .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node .name { display: flex; align-items: center; gap: 7px; padding: 0; background: none; border: 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; }
 .node button.name { cursor: pointer; }
@@ -188,6 +194,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .jack:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 3px; }
 .dragging, .dragging * { cursor: grabbing !important; }
 .dragging.to-out .in .node, .dragging.to-in .out .node { opacity: .55; }
+.dragging .node .node.node { opacity: 1; }
 .node .over { background: var(--line); }
 .cable { outline: none; cursor: pointer; }
 .cable path { fill: none; stroke-linecap: round; }

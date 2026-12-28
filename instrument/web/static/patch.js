@@ -19,7 +19,7 @@ caption.className = 'patch-say muted';
 const bay = div('patch-bay', left, board, right);
 const tool = (className, onclick) => { const b = document.createElement('button'); Object.assign(b, { type: 'button', className: `btn ${className}`, onclick }); return b; };
 const all = tool('patch-all', () => {
-  const those = nodes.filter((n) => n.more);
+  const those = tops().filter((n) => n.more);
   const to = !those.every((n) => open.has(n.el.dataset.node));
   for (const n of those) { if (to) open.add(n.el.dataset.node); else open.delete(n.el.dataset.node); showOpen(n); }
   place();
@@ -30,7 +30,8 @@ const tidy = tool('patch-tidy', () => { const was = host.layout(); host.setLayou
 box.append(div('patch-tools', all, tidy), bay, caption);
 
 let list = [];
-let nodes = []; // {el, side, socks: [{key, def, el, dot, value}]}
+let nodes = []; // {el, side, socks: [{key, def, el, dot, value}], within: a layer's box, for its colors}
+const tops = () => nodes.filter((n) => !n.within);
 let cables = new Map(); // a wire's line → its drawing
 let drag = null; // a cable's loose end
 let moving = null; // a box
@@ -49,6 +50,14 @@ function sides() {
   const shown = colors.filter((c) => wired.has(c.name) || (c.enabled && (!photo || !seen.length || seen.includes(c.name))));
   const reads = ['height', 'across', 'size', ...(photo ? [] : ['speed']), 'roundness', ...(line ? ['thickness'] : []), 'appears', 'leaves'];
   const label = (i) => (line && { appears: 'Line reaches it', leaves: 'Line leaves it' }[i]) || host.label(i);
+  // In Master each layer is a box, with its colors inside.
+  const layer = new Map(host.scene().song ? shown.filter((c) => c.port.endsWith('/')).map((c) => [c.port, c]) : []);
+  const box = (c, socks) => {
+    const its = layer.get(`${c.port.split('/')[0]}/`);
+    if (!its) return { id: c.name, name: host.pretty(c.name), rgb: c.rgb, socks };
+    if (its === c) return { id: c.name, name: host.pretty(c.name), socks };
+    return { id: c.name, name: host.pretty(c.name), short: host.pretty(c.name.slice(its.name.length + 1)), rgb: c.rgb, socks, within: its.name };
+  };
   const reading = (a) => reads.map((i) => input({ in: i, a }, label(i)));
   const first = shown.filter((c) => c.enabled).map((c) => c.name);
   const [a, b] = [...new Set([...seen.filter((c) => first.includes(c)), ...first])];
@@ -57,7 +66,7 @@ function sides() {
     { id: 'wave', name: 'Waves', first: 3, socks: host.waves.map((beats) => input({ in: 'wave', beats }, host.waveText(beats))) },
     { id: 'every', name: 'On the beat', first: 3, socks: host.every.map((beats) => input({ in: 'every', beats }, host.waveText(beats))) },
     { id: 'any', name: 'Anything', socks: reading('any') },
-    ...shown.map((c) => ({ id: c.name, name: host.pretty(c.name), rgb: c.rgb, socks: reading(c.name) })),
+    ...shown.map((c) => box(c, reading(c.name))),
     ...(b && !photo ? [{ id: 'pair', name: 'Two colors', socks: ['distance', 'touch'].map((i) => input({ in: i, a, b }, `${host.label(i)}: ${host.pretty(a)}, ${host.pretty(b)}`)) }] : []),
   ];
   // Whatever a wire reads gets a socket, even if it wouldn't be offered here.
@@ -72,7 +81,7 @@ function sides() {
   const sound = (target) => ['brightness', 'loudness', 'pitch', 'bend'].map((out) => output({ out, target }, host.label(out)));
   const to = [
     { id: 'all', name: 'Every sound', socks: sound('all') },
-    ...shown.map((c) => ({ id: c.name, name: host.pretty(c.name), rgb: c.rgb, socks: sound(c.name) })),
+    ...shown.map((c) => box(c, sound(c.name))),
     { id: 'echo', name: 'Echo', single: true, socks: [output({ out: 'echo' }, 'Echo')] },
     { id: 'tempo', name: 'Tempo', single: true, socks: [output({ out: 'tempo' }, 'Tempo')] },
     { id: 'chord', name: 'Next chord', single: true, socks: [output({ out: 'chord.next' }, 'Next chord')] },
@@ -101,7 +110,7 @@ function nodeEl(n, side) {
   const name = document.createElement(n.single ? 'span' : 'button');
   name.className = 'name';
   if (n.rgb) name.append(host.square(n.rgb));
-  name.append(n.name);
+  name.append(n.short || n.name);
   const head = div('head', name);
   head.dataset.key = n.first;
   if (n.off) head.append(Object.assign(document.createElement('span'), { className: 'value', textContent: n.off }));
@@ -134,7 +143,9 @@ function nodeEl(n, side) {
       el.append(s.el);
     }
   }
-  const node = { el, side, id: n.id, name: n.name, socks: n.socks, more: !n.single };
+  if (n.within) el.classList.add('inner');
+  if (n.socks.some((s) => used.has(s.key))) el.classList.add('wired');
+  const node = { el, side, id: n.id, name: n.name, socks: n.socks, more: !n.single, within: n.within };
   showOpen(node);
   return node;
 }
@@ -195,7 +206,7 @@ function cable(w) {
 function place() {
   if (!bay.offsetWidth || !nodes.length) return;
   arrange();
-  put(all, nodes.every((n) => !n.more || open.has(n.el.dataset.node)) ? 'Close all' : 'Open all');
+  put(all, tops().every((n) => !n.more || open.has(n.el.dataset.node)) ? 'Close all' : 'Open all');
   tidy.hidden = narrow() || !messy && !Object.keys(host.layout()).length;
   put(tidy, messy ? 'Put them back' : 'Tidy up');
   cablesOnly();
@@ -233,14 +244,14 @@ function arrange() {
   const free = Object.keys(layout).length > 0;
   bay.classList.toggle('free', free);
   if (!free) {
-    for (const n of nodes) n.el.style.left = n.el.style.top = '';
+    for (const n of tops()) n.el.style.left = n.el.style.top = '';
     bay.style.height = '';
     return;
   }
   const room = spare();
   const wide = nodes[0].el.offsetWidth;
   const top = left.firstChild.offsetHeight + 6;
-  const spots = nodes.filter((n) => n !== moving?.node || !moving.moved).map((n) => {
+  const spots = tops().filter((n) => n !== moving?.node || !moving.moved).map((n) => {
     const at = layout[n.el.dataset.node];
     return { n, x: at ? at[0] / 100 * room : n.side === 'in' ? 0 : room, y: at ? Math.max(top, at[1]) : Infinity, h: n.el.offsetHeight };
   }).sort((a, b) => a.y - b.y);
@@ -263,7 +274,7 @@ function startMoving() {
   const room = spare();
   const layout = host.layout();
   // The first one moved leaves the columns, so everything else stays put.
-  moving.layout = Object.keys(layout).length ? { ...layout } : Object.fromEntries(nodes.map((n) => { const { x, y } = spotOf(n); return [n.el.dataset.node, [Math.round(x / room * 100), Math.round(y)]]; }));
+  moving.layout = Object.keys(layout).length ? { ...layout } : Object.fromEntries(tops().map((n) => { const { x, y } = spotOf(n); return [n.el.dataset.node, [Math.round(x / room * 100), Math.round(y)]]; }));
   host.setLayout(moving.layout);
   moving.node.el.classList.add('moving');
   bay.classList.add('dragging');
@@ -274,7 +285,7 @@ function moveTo(e) {
   const free = (v) => Math.max(0, Math.min(room, v));
   moving.x = free(e.clientX - o.x - moving.dx);
   // It catches when it lines up with another box.
-  const line = nodes.filter((n) => n !== moving.node).map((n) => spotOf(n).x).find((x) => Math.abs(x - moving.x) < 7);
+  const line = tops().filter((n) => n !== moving.node).map((n) => spotOf(n).x).find((x) => Math.abs(x - moving.x) < 7);
   if (line !== undefined) moving.x = free(line);
   moving.y = Math.max(left.firstChild.offsetHeight + 6, e.clientY - o.y - moving.dy);
   place();
@@ -295,7 +306,7 @@ function putBox(keep) {
 bay.addEventListener('pointerdown', (e) => {
   const head = e.target.closest('.head, .node .sock');
   if (!head || narrow() || e.target.closest('.jack') || e.button || drag || moving) return;
-  const node = nodes.find((n) => n.el.contains(head));
+  const node = tops().find((n) => n.el.contains(head));
   if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
   const r = node.el.getBoundingClientRect();
   moving = { node, dx: e.clientX - r.x, dy: e.clientY - r.y, x0: e.clientX, y0: e.clientY, moved: false };
@@ -408,7 +419,7 @@ function follow() {
   }
 }
 // A socket that isn't showing is reached by its node's own dot.
-const shownDot = ({ sock, node }) => (sock.dot.offsetWidth ? sock.dot : node.el.querySelector('.head .jack'));
+const shownDot = ({ sock, node }) => [sock.dot, node.el.querySelector('.head .jack')].find((d) => d.offsetWidth) || node.el.parentElement.closest('.node').querySelector('.head .jack');
 
 function finish() {
   const { side, w, k, over, head } = drag;
@@ -553,8 +564,9 @@ function draw(next) {
   const [from, to] = sides();
   nodes = [...from.map((n) => nodeEl(n, 'in')), ...to.map((n) => nodeEl(n, 'out'))];
   const title = (text) => Object.assign(document.createElement('h3'), { textContent: text });
-  left.replaceChildren(title('In the picture'), ...nodes.filter((n) => n.side === 'in').map((n) => n.el));
-  right.replaceChildren(title('What you hear'), ...nodes.filter((n) => n.side === 'out').map((n) => n.el));
+  for (const n of nodes) if (n.within) nodes.find((x) => x.side === n.side && x.id === n.within).el.append(n.el);
+  left.replaceChildren(title('In the picture'), ...tops().filter((n) => n.side === 'in').map((n) => n.el));
+  right.replaceChildren(title('What you hear'), ...tops().filter((n) => n.side === 'out').map((n) => n.el));
   board.replaceChildren();
   const was = cables;
   cables = new Map(list.map((w) => [w.line, cable(w)]));
