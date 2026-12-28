@@ -1,4 +1,4 @@
-window.ERR=[];addEventListener("unhandledrejection",e=>ERR.push(String(e.reason)));window.L=platform.layers;window.tap=t=>[...document.querySelectorAll('#scenes button')].find(b=>b.textContent===t).click();window.zz=ms=>new Promise(r=>setTimeout(r,ms));tap('Starlight');await zz(1500);platform.debug.master.out.gain.value=0
+window.ERR=[];addEventListener("unhandledrejection",e=>ERR.push(String(e.reason)));window.tap=t=>[...document.querySelectorAll('#scenes button')].find(b=>b.textContent===t).click();window.zz=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<150&&!document.querySelector('#scenes button');i++)await zz(200);await zz(500);window.L=platform.layers;tap('Starlight');for(let i=0;i<100&&!(platform.debug.synth?.ctx.currentTime>0);i++)await zz(200);await zz(1500);platform.debug.master.out.gain.value=0
 ---
 cpu 6 one layer
 ---
