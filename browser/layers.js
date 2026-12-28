@@ -58,7 +58,10 @@ function row(l) {
   const pic = thumbs.get(l.id) || make('canvas', { width: 128, height: 72 });
   thumbs.set(l.id, pic);
   const room = l === layers.front() ? state().sound.room : l.sound.room;
-  const name = make('button', { type: 'button', className: 'layer-name', title: `${open ? 'Close' : 'Open'} ${l.name}`, onclick: async () => { if (open) { fold(true); return; } await (l === layers.front() ? layers.openSong(false) : layers.select(l.id)); fold(false); } }, make('i', { textContent: open ? '▾' : '▸' }), make('i', { textContent: l.id }), pic, naming === l.id ? '' : make('b', { textContent: l.name }), make('span', { textContent: l !== layers.front() && l.from === 'camera' ? (layers.cameraOn() ? `${room} · camera on` : 'Camera is off until you open this layer') : room }));
+  const front = l === layers.front();
+  const wires = ((front ? state().settings : l.settings).wires || '').split('\n').filter((x) => x.split('#')[0].includes('->')).length;
+  const about = [window.scenes?.label(front ? null : l.scenes), room, wires && `${wires} wire${wires > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const name = make('button', { type: 'button', className: 'layer-name', title: `${open ? 'Close' : 'Open'} ${l.name}`, onclick: async () => { if (open) { fold(true); return; } await (l === layers.front() ? layers.openSong(false) : layers.select(l.id)); fold(false); } }, make('i', { textContent: open ? '▾' : '▸' }), make('i', { textContent: l.id }), pic, naming === l.id ? '' : make('b', { textContent: l.name }), make('span', { textContent: l !== layers.front() && l.from === 'camera' ? (layers.cameraOn() ? `${about} · camera on` : 'Camera is off until you open this layer') : about }));
   name.setAttribute('aria-expanded', open);
   const level = slider(l.level, `${l.name} level`, (v) => { l.level = v; layers.set(l.id, {}); });
   name.dataset.key = 'open';

@@ -370,6 +370,7 @@ let lost = null; // changes by hand that it replaced
 let begun = false;
 function draw() {
   window.sheet?.refresh();
+  window.layers?.draw(); // the rows say which mode plays
   if (naming || !begun) return;
   if (pressing) { owed = true; return; }
   owed = false;
@@ -601,5 +602,14 @@ function swap(next) {
   return was;
 }
 
-window.scenes = { itsDrawing, swap, draw, open, begin, pictureChanged };
+// label is what a layer's row says it plays: its mode, and the example or the
+// player's own scene. was is what swap gave back, for a layer that's not open.
+function label(was) {
+  const name = was ? was.active : active;
+  if (name.startsWith('mine:')) return name.slice(5);
+  const eg = example(name);
+  return eg ? `${eg.mode} · ${name.slice(3)}` : MODES[name] ? name : '';
+}
+
+window.scenes = { label, itsDrawing, swap, draw, open, begin, pictureChanged };
 })();
