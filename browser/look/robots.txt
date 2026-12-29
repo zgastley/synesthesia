@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://synesthesia.zachisntdead.com/sitemap.xml
