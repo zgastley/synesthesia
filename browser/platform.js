@@ -662,6 +662,18 @@ document.getElementById('ableton').before(card);
   if (innerWidth < 700 || innerHeight < 500) document.getElementById('wires').open = false; // the picture first; remembered once opened
   document.querySelector('[data-section="live"] .live').before(document.getElementById('stats'));
   document.getElementById('panic').hidden = true; // Pause does it
+  // What this is, in about.html, opens under its button.
+  const about = document.getElementById('about');
+  const aboutOpen = el('<button id="about-open" class="btn" type="button" popovertarget="about">About</button>');
+  document.querySelector('.header-actions').append(aboutOpen);
+  about.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return;
+    const r = aboutOpen.getBoundingClientRect();
+    const wide = Math.min(380, innerWidth - 16);
+    about.style.top = `${r.bottom + 6}px`;
+    about.style.left = `${Math.max(8, Math.min(r.left, innerWidth - wide - 8))}px`;
+    about.style.maxHeight = `${innerHeight - r.bottom - 16}px`;
+  });
   const record = el('<button id="film" class="btn" type="button" aria-pressed="false"><i></i><span>Record</span></button>');
   if (innerWidth >= 1000) document.querySelector('.header-actions').append(record);
   else document.querySelector('#stage-bar .tabs').after(record); // in reach, like Play
