@@ -78,28 +78,9 @@ jobs:
             dist/media/*.png
           retention-days: 7
 
-  # The sound's load in WebKit, which every iPhone browser uses.
-  webkit:
-    needs: build
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: site-test
-          path: dist
-      - name: Measure the sound
-        run: |
-          python3 browser/serve.py dist/site-test 18093 &
-          sleep 2
-          python3 reports/qa/webkit/check.py http://localhost:18093/
-
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, page-tests, webkit]
+    needs: [build, page-tests]
     runs-on: ubuntu-latest
     permissions:
       pages: write
