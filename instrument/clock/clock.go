@@ -210,6 +210,7 @@ func (c *Clock) Follow(t time.Time) {
 	}
 	c.anchorBeat = c.beatLocked(t)
 	c.anchorT = t
+	c.ticks = int64(math.Round(c.anchorBeat * PPQ)) // pulses without a Start go on from here
 	c.following = true
 	c.running = false
 	c.held = false

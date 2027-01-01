@@ -211,3 +211,23 @@ func TestRestHoldsItsPlace(t *testing.T) {
 		t.Fatalf("from the start = %v", b)
 	}
 }
+
+// Following a DAW that's already playing goes on from where the music is, the
+// first time and every time after.
+func TestFollowJoinsWhereItIs(t *testing.T) {
+	c := New(120, t0)
+	now := t0
+	for range 2 {
+		now = now.Add(5 * time.Second) // ten beats
+		was := c.Beat(now)
+		c.Follow(now)
+		for range PPQ {
+			c.ExtTick(now)
+			now = now.Add(time.Second / 2 / PPQ)
+		}
+		if b := c.Beat(now); math.Abs(b-was-1) > 0.1 {
+			t.Errorf("a beat after joining at %.2f it's at %.2f", was, b)
+		}
+		c.Lead(now, 120)
+	}
+}

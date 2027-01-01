@@ -152,3 +152,41 @@ func TestLive(t *testing.T) {
 		t.Errorf("no wire moves these: %+v", l)
 	}
 }
+
+// Colors that share a port share its levels: one without a wire leaves them to
+// the one with, and two with wires both have a say.
+func TestWiresOnASharedPort(t *testing.T) {
+	store := settings.NewStore(settings.Defaults(), "")
+	wire := func(code string) {
+		store.Update(func(s *settings.Settings) {
+			s.Colors = []settings.Color{{Name: "Red", Enabled: true, Port: "synth"}, {Name: "Blue", Enabled: true, Port: "synth"}}
+			s.Wires = code
+		})
+	}
+	wire("wave(8) -> red.loudness 0.3..0.3")
+	out := &midiLog{}
+	e := New(store, out)
+	now := bandT0
+	play := func() (sent int) {
+		n := len(out.msgs)
+		for range 30 {
+			now = now.Add(33 * time.Millisecond)
+			e.Process(scene.Frame{Time: now, Width: 1000, Height: 1000}, now)
+		}
+		return len(out.msgs) - n
+	}
+	n := play()
+	if _, v, _ := out.last("synth", 0xB0, 11); v != 38 || n != 1 {
+		t.Errorf("loudness %d after %d messages, want 38 after one", v, n)
+	}
+	wire("wave(8) -> red.loudness 0.3..0.3\nwave(8) -> blue.loudness 0.7..0.7")
+	play()
+	if _, v, _ := out.last("synth", 0xB0, 11); v != 64 {
+		t.Errorf("loudness %d for 0.3 and 0.7, want 64", v)
+	}
+	wire("")
+	play()
+	if _, v, _ := out.last("synth", 0xB0, 11); v != 127 {
+		t.Errorf("loudness %d without wires, want 127", v)
+	}
+}

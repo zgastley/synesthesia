@@ -63,18 +63,35 @@ func main() {
 	store := settings.NewStore(initial, *settingsPath)
 
 	var out voice.Out = discard{}
-	findPorts := func() {} // picks up MIDI ports created while running; main goroutine only
+	onMain := midiio.NewMainThread()
+	log.Printf("MIDI output ports: %v", midiio.Ports()) // the first use of MIDI, which has to be here
+	findPorts := onMain.Serve                           // picks up MIDI ports created while running; main goroutine only
 	if !*mute {
 		midiOut := midiio.New()
 		out = midiOut
-		findPorts = func() { midiOut.FindMissing(time.Now()) }
-		defer midiio.Close()
-		log.Printf("MIDI output ports: %v", midiio.Ports())
+		findPorts = func() {
+			onMain.Serve()
+			midiOut.Refresh(time.Now())
+		}
 	}
+	defer midiio.Close()
 
 	eng := engine.New(store, out)
 	defer eng.Voices.AllOff() // never leave notes hanging in the DAW
-	tempo := startTempo(store, eng, out)
+	hasPort := midiio.InPortChecker()
+	tempo := startTempo(store, eng, out, clockIn{
+		listen: func(port string, fn func([]byte)) (stop func(), err error) {
+			if !onMain.Do(time.Second, func() { stop, err = midiio.Listen(port, fn) }) {
+				err = fmt.Errorf("waiting to open %q", port)
+			}
+			return stop, err
+		},
+		there: func(port string) bool {
+			there := true // no news if main is busy
+			onMain.Do(time.Second, func() { there = hasPort(port) })
+			return there
+		},
+	})
 	defer tempo.stop()
 
 	rec := &recorder{dir: *recDir}
@@ -85,7 +102,7 @@ func main() {
 	stopLive := make(chan struct{})
 	defer close(stopLive)
 	go ableton.Run(2*time.Second, stopLive)
-	srv := &web.Server{Store: store, Engine: eng, Rec: rec, Cameras: cams, Live: ableton}
+	srv := &web.Server{Store: store, Engine: eng, Rec: rec, Cameras: cams, Live: ableton, Ports: portLister(onMain)}
 	go func() {
 		log.Printf("Web UI: http://%s", *addr)
 		server := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
@@ -105,6 +122,23 @@ func main() {
 	}
 	if err := runCamera(store, eng, rec, &cams.live, !*noWindow, findPorts, stop); err != nil {
 		log.Print(err)
+	}
+}
+
+// portLister lists the MIDI output and input ports for the web UI, or the last
+// ones it saw if the main goroutine is busy.
+func portLister(onMain *midiio.MainThread) func() (out, in []string) {
+	type ports struct{ out, in []string }
+	var mu sync.Mutex
+	last := ports{midiio.Ports(), midiio.InPorts()}
+	return func() (out, in []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		var now ports
+		if onMain.Do(time.Second, func() { now = ports{midiio.Ports(), midiio.InPorts()} }) {
+			last = now
+		}
+		return last.out, last.in
 	}
 }
 

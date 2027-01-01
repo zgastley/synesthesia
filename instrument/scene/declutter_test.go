@@ -40,3 +40,15 @@ func TestDeclutter(t *testing.T) {
 		t.Error("what was kept should stay kept")
 	}
 }
+
+// One thing can be two colors at once, with the same box for both.
+func TestDeclutterKeepsBothColorsOfOneThing(t *testing.T) {
+	box := image.Rect(0, 0, 100, 100)
+	f := Frame{Width: 1000, Height: 1000, Blobs: []Blob{{Color: "Red", Rect: box, Area: 1e4}, {Color: "Orange", Rect: box, Area: 1e4}}}
+	for i := range 200 {
+		f.Blobs = append(f.Blobs, Blob{Color: "Gray", Rect: image.Rect(i, 300, i+3, 303), Area: 9})
+	}
+	if got := Declutter(f, nil).Blobs; len(got) != 2 {
+		t.Errorf("kept %v, want it as red and as orange", got)
+	}
+}

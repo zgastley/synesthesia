@@ -94,6 +94,8 @@ type Manager struct {
 	retunes map[Key]retune           // at most one scheduled re-pitch per key
 	owner   map[noteID]Key           // who may send note-off for a sounding pitch
 	mpe     map[string]map[uint8]int // port → member channel → voices on it
+	bent    map[string]bool          // ports whose shared channel 0 was left bent
+	wheeled map[string]bool          // and those with its mod wheel up
 	cues    []cue                    // messages to send later
 	recent  []Event                  // newest last, capped
 }
@@ -107,6 +109,8 @@ func NewManager(out Out) *Manager {
 		retunes: make(map[Key]retune),
 		owner:   make(map[noteID]Key),
 		mpe:     make(map[string]map[uint8]int),
+		bent:    make(map[string]bool),
+		wheeled: make(map[string]bool),
 	}
 }
 
@@ -163,6 +167,9 @@ func (m *Manager) playLocked(now time.Time, key Key, port string, note, vel uint
 		v.Channel = m.allocChannel(port)
 		// Center the channel first in case a previous voice left it bent.
 		m.send(port, []byte{0xE0 | v.Channel, bendCenter & 0x7F, bendCenter >> 7})
+	} else if !m.sharedLocked(port) {
+		// Now and not when the last note ended, which may still be fading out.
+		m.straightenLocked(port)
 	}
 	m.noteOnLocked(v)
 	m.voices[key] = v
@@ -216,6 +223,9 @@ func (m *Manager) Express(key Key, semis, bendRange float64, slide uint8) {
 		b = max(0, min(16383, b))
 		if absDiff(b, int(v.bend)) >= 16 {
 			v.bend = uint16(b)
+			if v.Channel == 0 {
+				m.bent[v.Port] = absDiff(b, bendCenter) > 0
+			}
 			m.send(v.Port, []byte{0xE0 | v.Channel, byte(b & 0x7F), byte(b >> 7)})
 		}
 	}
@@ -228,8 +238,38 @@ func (m *Manager) Express(key Key, semis, bendRange float64, slide uint8) {
 			m.send(v.Port, []byte{0xD0 | v.Channel, slide})
 		} else {
 			m.send(v.Port, []byte{0xB0, 1, slide}) // mod wheel
+			m.wheeled[v.Port] = slide != 0
 		}
 	}
+}
+
+// BendTaken says something else bends the whole port now, so it isn't put back.
+func (m *Manager) BendTaken(port string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.bent, port)
+}
+
+// sharedLocked reports whether a note is playing on a port's shared channel 0.
+func (m *Manager) sharedLocked(port string) bool {
+	for _, v := range m.voices {
+		if v.Port == port && v.Channel == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// straightenLocked puts back what notes did to a port's shared channel 0.
+func (m *Manager) straightenLocked(port string) {
+	if m.bent[port] {
+		m.send(port, []byte{0xE0, bendCenter & 0x7F, bendCenter >> 7})
+	}
+	if m.wheeled[port] {
+		m.send(port, []byte{0xB0, 1, 0})
+	}
+	delete(m.bent, port)
+	delete(m.wheeled, port)
 }
 
 // Cancel drops key's scheduled note and re-pitch, if any, leaving a
@@ -309,6 +349,12 @@ func (m *Manager) AllOff() {
 	m.cues = nil
 	for k := range m.voices {
 		m.releaseLocked(k)
+	}
+	for port := range m.bent {
+		m.straightenLocked(port)
+	}
+	for port := range m.wheeled {
+		m.straightenLocked(port)
 	}
 }
 

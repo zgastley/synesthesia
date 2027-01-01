@@ -87,7 +87,7 @@ function at(text, caret) {
   const eq = line.indexOf('=');
   if (eq >= 0 && left.length > eq) {
     const key = line.slice(0, eq).trim().toLowerCase().replace(/[\s-]+/g, '_');
-    const entry = Object.values(known).find((lines) => Object.hasOwn(lines, key))?.[key];
+    const entry = sheet.find(known, key, here)?.[1];
     if (!entry) return null;
     // The value, or the part of it between commas.
     let from = eq + 1;
