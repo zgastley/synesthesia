@@ -5,39 +5,31 @@ package midiio
 
 import (
 	"fmt"
-	"strings"
 
 	"gitlab.com/gomidi/midi/v2"
-	"gitlab.com/gomidi/midi/v2/drivers"
+	"gitlab.com/gomidi/midi/v2/drivers/rtmididrv/imported/rtmidi"
 )
 
 // InPorts lists the system's MIDI input port names.
 func InPorts() []string { return names(midi.GetInPorts()) }
+
+// InPortChecker returns a function that says whether there's an input port by
+// this name, as Listen would find it. Call it from the main goroutine.
+func InPortChecker() func(name string) bool {
+	list := lister(rtmidi.NewMIDIInDefault)
+	return func(name string) bool { return match(list(), name) >= 0 }
+}
 
 // Listen calls fn with every message arriving on the named input port
 // (exact name, then case-insensitive substring), including MIDI clock and
 // transport messages. Call the returned stop to close it.
 func Listen(name string, fn func(msg []byte)) (stop func(), err error) {
 	ports := midi.GetInPorts()
-	var in drivers.In
-	for _, p := range ports {
-		if p.String() == name {
-			in = p
-			break
-		}
-	}
-	if in == nil {
-		for _, p := range ports {
-			if strings.Contains(strings.ToLower(p.String()), strings.ToLower(name)) {
-				in = p
-				break
-			}
-		}
-	}
-	if in == nil {
+	i := match(names(ports), name)
+	if i < 0 {
 		return nil, fmt.Errorf("no MIDI input port matching %q", name)
 	}
 	// UseTimeCode is required: without it the driver filters out clock
 	// pulses (0xF8) and follow mode would never hear the tempo.
-	return midi.ListenTo(in, func(msg midi.Message, _ int32) { fn(msg) }, midi.UseTimeCode())
+	return midi.ListenTo(ports[i], func(msg midi.Message, _ int32) { fn(msg) }, midi.UseTimeCode())
 }

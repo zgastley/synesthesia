@@ -11,7 +11,6 @@ import (
 
 	"github.com/zgastley/synesthesia/instrument/clock"
 	"github.com/zgastley/synesthesia/instrument/engine"
-	"github.com/zgastley/synesthesia/instrument/midiio"
 	"github.com/zgastley/synesthesia/instrument/settings"
 	"github.com/zgastley/synesthesia/instrument/voice"
 )
@@ -24,7 +23,7 @@ type tempoLoops struct {
 	wg   sync.WaitGroup
 }
 
-func startTempo(store *settings.Store, eng *engine.Engine, out voice.Out) *tempoLoops {
+func startTempo(store *settings.Store, eng *engine.Engine, out voice.Out, in clockIn) *tempoLoops {
 	tl := &tempoLoops{done: make(chan struct{})}
 	tl.run(func() { // voice ticker
 		for tl.sleep(time.Millisecond) {
@@ -45,44 +44,85 @@ func startTempo(store *settings.Store, eng *engine.Engine, out voice.Out) *tempo
 		tr.Step(time.Now(), false) // send Stop on the way out
 	})
 	tl.run(func() { // MIDI clock in (Follow)
-		var stopListen func()
-		listening := ""
+		f := follower{in: in, note: eng.SetTempoNote, heard: func(msg []byte) { eng.Clock.HandleMIDI(time.Now(), msg) }}
 		for tl.sleep(200 * time.Millisecond) {
-			t := store.Get().Tempo
-			want := ""
-			if t.Mode == settings.TempoFollow {
-				want = t.SyncPort
-			}
-			if t.Mode == settings.TempoFollow && want == "" {
-				eng.SetTempoNote("Follow: choose the MIDI port Ableton sends clock to")
-			}
-			if want == listening {
-				continue
-			}
-			if stopListen != nil {
-				stopListen()
-				stopListen = nil
-			}
-			listening = want
-			if want == "" {
-				eng.SetTempoNote("")
-				continue
-			}
-			var err error
-			stopListen, err = midiio.Listen(want, func(msg []byte) { eng.Clock.HandleMIDI(time.Now(), msg) })
-			if err != nil {
-				log.Printf("tempo: %v", err)
-				eng.SetTempoNote(fmt.Sprintf("Follow: %v", err))
-				continue
-			}
-			log.Printf("Following MIDI clock on %q", want)
-			eng.SetTempoNote(fmt.Sprintf("Following clock on %q", want))
+			f.step(time.Now(), store.Get().Tempo)
 		}
-		if stopListen != nil {
-			stopListen()
-		}
+		f.close()
 	})
 	return tl
+}
+
+// clockIn is midiio's input ports, wherever they have to be looked up.
+type clockIn struct {
+	listen func(port string, fn func(msg []byte)) (stop func(), err error)
+	there  func(port string) bool
+}
+
+// relistenEvery is how often Follow looks at its port again: whether it's there
+// by now, or still.
+const relistenEvery = 2 * time.Second
+
+// follower listens to the port Follow is set to, and keeps trying while it
+// isn't there: the DAW may be started later, or again.
+type follower struct {
+	in    clockIn
+	note  func(string) // tells the player how it's going
+	heard func(msg []byte)
+
+	port  string // what it's set to, "" for nothing
+	said  string
+	stop  func()    // nil when it isn't listening
+	tried time.Time // when it last looked
+}
+
+func (f *follower) step(now time.Time, t settings.Tempo) {
+	want := ""
+	if t.Mode == settings.TempoFollow {
+		want = t.SyncPort
+	}
+	if want != f.port {
+		f.close()
+		f.port, f.tried = want, time.Time{}
+	}
+	switch {
+	case want == "" && t.Mode == settings.TempoFollow:
+		f.say("Follow: choose the MIDI port Ableton sends clock to")
+	case want == "":
+		f.say("")
+	case now.Sub(f.tried) >= relistenEvery:
+		f.tried = now
+		if f.stop != nil && f.in.there(want) {
+			return
+		}
+		f.close()
+		stop, err := f.in.listen(want, f.heard)
+		if err != nil {
+			f.say(fmt.Sprintf("Follow: %v", err))
+			return
+		}
+		f.stop = stop
+		f.say(fmt.Sprintf("Following clock on %q", want))
+	}
+}
+
+// say shows a note, and logs it, when it's a new one.
+func (f *follower) say(note string) {
+	if note == f.said {
+		return
+	}
+	f.said = note
+	f.note(note)
+	if note != "" {
+		log.Printf("tempo: %s", note)
+	}
+}
+
+func (f *follower) close() {
+	if f.stop != nil {
+		f.stop()
+		f.stop = nil
+	}
 }
 
 // run starts f in a goroutine tracked by stop.

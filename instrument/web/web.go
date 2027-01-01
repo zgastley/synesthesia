@@ -29,7 +29,6 @@ import (
 	"github.com/zgastley/synesthesia/instrument/camera"
 	"github.com/zgastley/synesthesia/instrument/engine"
 	"github.com/zgastley/synesthesia/instrument/live"
-	"github.com/zgastley/synesthesia/instrument/midiio"
 	"github.com/zgastley/synesthesia/instrument/settings"
 	"github.com/zgastley/synesthesia/instrument/theory"
 	"github.com/zgastley/synesthesia/instrument/wires"
@@ -57,6 +56,9 @@ type Server struct {
 	Rec     Recording
 	Cameras Cameras
 	Live    *live.Client // nil = no Ableton bridge
+	// Ports lists the MIDI output and input ports. Implemented by the app, since
+	// only its main goroutine sees new ones.
+	Ports func() (out, in []string)
 }
 
 // colorTracks is one color's place in the Live set.
@@ -101,10 +103,11 @@ func (s *Server) Handler() http.Handler {
 		for i, sc := range theory.Scales {
 			scales[i] = sc.Name
 		}
+		out, in := s.Ports()
 		writeJSON(w, map[string]any{
 			"scales":    scales,
-			"ports":     midiio.Ports(),
-			"inPorts":   midiio.InPorts(),
+			"ports":     out,
+			"inPorts":   in,
 			"modes":     []string{settings.ModePulse, settings.ModeHold, settings.ModeTrack},
 			"noteModes": []string{settings.NoteArea, settings.NoteSingle, settings.NoteSpatial},
 		})
