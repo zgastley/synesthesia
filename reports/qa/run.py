@@ -51,6 +51,8 @@ TESTS = [
     ("layers", DESK, "layers", 74),
     ("layers", PHONE, "layers-phone", 74),
     ("layers-camera", DESK, "layers-camera", 80),
+    ("layers-kept", DESK, "kept1", 32),
+    ("layers-kept", DESK, "kept2", 30, {"PART": "2"}),
     ("layers-session", DESK, "session1", 34),
     ("layers-session", DESK, "session2", 32, {"PART": "2"}),
     ("live-sliders", "1280x1100", "sliders", 17),
