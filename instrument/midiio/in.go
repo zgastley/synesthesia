@@ -12,13 +12,7 @@ import (
 )
 
 // InPorts lists the system's MIDI input port names.
-func InPorts() []string {
-	var names []string
-	for _, p := range midi.GetInPorts() {
-		names = append(names, p.String())
-	}
-	return names
-}
+func InPorts() []string { return names(midi.GetInPorts()) }
 
 // Listen calls fn with every message arriving on the named input port
 // (exact name, then case-insensitive substring), including MIDI clock and
