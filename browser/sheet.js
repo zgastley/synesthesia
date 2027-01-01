@@ -258,13 +258,23 @@ function taughtHere(lines, s) {
   return more.length ? { ...s, settings: { ...s.settings, colors: platform.withTaught(s.settings.colors, more), band: { ...s.settings.band, roles: { ...Object.fromEntries(more.map((c) => [c.name, 'lead'])), ...s.settings.band.roles } } } } : s;
 }
 
+// find is the line a name stands for: [the section it's from, its entry]. A
+// color can be called what a setting is, so the section it's under comes first.
+// Elsewhere, or without sections, it's the setting, and a color if there's none.
+function find(all, key, here) {
+  const has = (name) => Object.hasOwn(all, name) && Object.hasOwn(all[name], key);
+  const name = has(here) ? here : Object.keys(all).find((n) => n !== 'colors' && has(n)) || (has('colors') ? 'colors' : '');
+  return name ? [name, all[name][key]] : null;
+}
+// idOf tells lines with the same name in two sections apart.
+const idOf = (section, key) => `${section} ${key}`;
+
 // parse says what every line is. Without any [section] the text is just
 // wires, or a few lines of settings.
 function parse(source, s) {
   const lines = source.split('\n');
   s = taughtHere(lines, s);
   const all = sections(s);
-  const known = Object.fromEntries(Object.values(all).flatMap((x) => Object.entries(x)));
   const got = { base: s, lines: [], values: new Map(), shapes: null, wires: null, wiresAt: 0, errors: [], heads: new Set() };
   const wrong = (i, message) => { got.errors.push({ line: i + 1, text: message }); };
   const whole = lines.some((l) => HEAD.test(l));
@@ -293,13 +303,15 @@ function parse(source, s) {
     if (eq >= 0) {
       const key = t.slice(0, eq).trim().toLowerCase().replace(/[\s-]+/g, '_');
       const value = t.slice(eq + 1).trim();
-      const entry = known[key];
-      if (!Object.hasOwn(known, key)) { wrong(i, `There's no setting called “${t.slice(0, eq).trim()}”.`); return add({ type: 'bad' }); }
-      if (got.values.has(key)) wrong(i, `${key} is already on line ${got.values.get(key).line}.`);
+      const found = find(all, key, here);
+      if (!found) { wrong(i, `There's no setting called “${t.slice(0, eq).trim()}”.`); return add({ type: 'bad' }); }
+      const [section, entry] = found;
+      const id = idOf(section, key);
+      if (got.values.has(id)) wrong(i, `${key} is already on line ${got.values.get(id).line}.`);
       const read = entry.read(value);
       if (read === undefined) wrong(i, `${key} takes ${entry.takes}.`);
-      else if (!got.values.has(key)) got.values.set(key, { line: i + 1, value: read, entry });
-      return add({ type: 'set', key, value: read, entry });
+      else if (!got.values.has(id)) got.values.set(id, { key, line: i + 1, value: read, entry });
+      return add({ type: 'set', id, value: read, entry });
     }
     const { shape, error } = readShape(t);
     if (error) wrong(i, here === 'canvas' || SHAPE.test(t) ? error : 'This isn’t a setting (name = value), a shape or a wire.');
@@ -363,10 +375,10 @@ function rewrite(source, s, base = null) {
   if (!got.heads.size) return base ? source : write(s);
   const lines = source.split('\n');
   const all = sections(s);
-  const keysOf = (x) => new Set(Object.values(x).flatMap(Object.keys));
-  const keys = keysOf(all);
-  const had = base ? keysOf(sections(base)) : keys;
-  const have = new Set(got.lines.filter((l) => l.type === 'set').map((l) => l.key));
+  const idsOf = (x) => new Set(Object.entries(x).flatMap(([n, its]) => Object.keys(its).map((key) => idOf(n, key))));
+  const ids = idsOf(all);
+  const had = base ? idsOf(sections(base)) : ids;
+  const have = new Set(got.lines.filter((l) => l.type === 'set').map((l) => l.id));
   const drawn = got.lines.flatMap((l, i) => (l.type === 'shape' ? [{ i, text: l.shape ? showShape(l.shape) : null }] : []));
   const { swap, more, first } = drawnLines(drawn, base ? base.shapes.map(showShape) : drawn.map((d) => d.text), s.shapes.map(showShape));
   const wiresOf = (x) => (x.settings.wires || '').trimEnd();
@@ -381,7 +393,7 @@ function rewrite(source, s, base = null) {
     let space = 0;
     while (out.length && !out.at(-1).trim()) { out.pop(); space++; }
     if (name === 'canvas' && first === undefined) out.push(...more);
-    if (!base) for (const [key, entry] of Object.entries(all[name])) if (!have.has(key)) out.push(setLine(key, entry, s));
+    if (!base) for (const [key, entry] of Object.entries(all[name])) if (!have.has(idOf(name, key))) out.push(setLine(key, entry, s));
     out.push(...Array(Math.max(1, space)).fill(''));
   };
   const noteOf = (line) => { const n = noteAt(line); return n >= 0 ? line.slice(n) : ''; };
@@ -395,8 +407,8 @@ function rewrite(source, s, base = null) {
       else out.push(line);
       return;
     }
-    if (l.type === 'set' && !keys.has(l.key)) { // a taught color: one that's been forgotten, or just written here
-      if (base && !had.has(l.key)) out.push(line);
+    if (l.type === 'set' && !ids.has(l.id)) { // a taught color: one that's been forgotten, or just written here
+      if (base && !had.has(l.id)) out.push(line);
       return;
     }
     if (l.type === 'set') {
@@ -453,7 +465,7 @@ async function readAll(source) {
     const { errors: bad } = await platform.api('POST', '/api/wires', { code: got.wires || '', names: names || s.settings.colors.map((c) => c.name), song });
     got.errors.push(...bad.map((e) => ({ line: (e.line || 0) + got.wiresAt + b.at, text: e.text })));
     s.settings.wires = got.wires || '';
-    const chords = got.values.get('chords');
+    const chords = got.values.get(idOf('music', 'chords'));
     if (chords?.value) {
       const { error } = await platform.api('POST', '/api/chords', { progression: chords.value });
       if (error) got.errors.push({ line: chords.line + b.at, text: `${error[0].toUpperCase()}${error.slice(1)}.` });
@@ -561,7 +573,7 @@ async function run(source) {
       got.errors.push({ line: 0, text: err.message });
     }
   }
-  const chords = got.values.get('chords');
+  const chords = got.values.get(idOf('music', 'chords'));
   if (chords?.value) {
     const { error } = await platform.api('POST', '/api/chords', { progression: chords.value });
     if (mine !== turn) return undefined;
@@ -574,7 +586,7 @@ async function run(source) {
   const s = structuredClone(got.base);
   const changed = [...got.values].filter(([, v]) => v.entry.show(v.entry.get(s)) !== v.entry.show(v.value));
   for (const [, v] of changed) v.entry.set(s, v.value);
-  const keys = changed.map(([k]) => k);
+  const keys = changed.map(([, v]) => v.key);
   // Someone editing just this line means it, whatever repeat_ms says.
   if (keys.join() === 'repeat_beats') s.settings.play.repeat_sync = true;
   if (got.shapes && !showSame(got.shapes, s.shapes)) s.shapes = got.shapes.map(({ line, ...shape }) => shape);
@@ -595,9 +607,9 @@ async function run(source) {
   // Say where the instrument settled on something else.
   const is = now();
   base = is;
-  for (const [key, v] of changed) {
+  for (const [, v] of changed) {
     const [asked, got2] = [v.entry.show(v.value), v.entry.show(v.entry.get(is))];
-    if (asked !== got2) notes.push({ line: v.line, text: `${key} can’t be ${asked} here, so it’s ${got2}.` });
+    if (asked !== got2) notes.push({ line: v.line, text: `${v.key} can’t be ${asked} here, so it’s ${got2}.` });
   }
   got.shapes?.forEach((shape, i) => {
     if (is.shapes[i] && showShape(is.shapes[i]) !== showShape(shape)) notes.push({ line: shape.line, text: `That doesn’t fit, so it’s ${showShape(is.shapes[i])}.` });
@@ -616,6 +628,7 @@ window.sheet = {
   HEAD,
   noteAt,
   known: () => sections(now()),
+  find,
   // flush plays what's been typed without waiting for a pause.
   flush() { if (typed) play(); return running; },
   // all is every layer as one text, if there's more than one.
