@@ -6,7 +6,10 @@
 (() => {
 const $ = (id) => document.getElementById(id);
 const LONG = 1280; // the video's longer side
-const LONGEST = 30 * 60; // seconds; it's all in memory until it's saved
+// It's all in memory until it's saved, and a phone closes a page that takes too
+// much, with the video in it.
+const LONGEST = 30 * 60; // seconds
+const MOST = matchMedia('(pointer: coarse)').matches ? 500e6 : Infinity; // bytes
 const KINDS = [['video/mp4;codecs=avc1.4D401F,mp4a.40.2', 'mp4'], ['video/mp4', 'mp4'], ['video/webm;codecs=vp9,opus', 'webm'], ['video/webm', 'webm']];
 const kind = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && KINDS.find(([type]) => MediaRecorder.isTypeSupported(type));
 
@@ -39,9 +42,14 @@ function start() {
   out.connect(ear);
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...ear.stream.getAudioTracks()]);
   const parts = [];
+  let size = 0;
   const rec = new MediaRecorder(stream, { mimeType: kind[0], videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
   const mine = now = { rec, ctx, from: performance.now(), why: '' };
-  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  rec.ondataavailable = (e) => {
+    if (e.data.size) parts.push(e.data);
+    size += e.data.size;
+    if (size >= MOST && now === mine && !mine.why) { mine.why = 'That’s as long as a phone can hold. '; stop(); }
+  };
   rec.onerror = () => { mine.why = 'The browser stopped recording early. '; stop(); };
   mine.timer = setInterval(() => {
     paint();
