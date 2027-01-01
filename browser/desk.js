@@ -27,7 +27,7 @@ $('chords').onchange = (e) => {
     box.focus();
   } else if (v !== 'own') {
     // Chords named from the major scale (I) or the minor one (i): show the one in use.
-    const scale = /^i(?![IV])/.test(v) ? 'Minor' : 'Major';
+    const scale = /^i(?![iv])/.test(v) ? 'Minor' : 'Major';
     const { compose, harmony } = platform.state().settings;
     if (v) {
       if (!compose.enabled) ownScale = harmony.scale;
