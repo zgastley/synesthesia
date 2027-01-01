@@ -47,17 +47,21 @@ func Declutter(f Frame, last []Blob) Frame {
 			byColor[b.Color] = append(byColor[b.Color], ranked{b, size})
 		}
 	}
-	kept := map[image.Rectangle]string{}
+	type thing struct { // the same one can be two colors
+		rect  image.Rectangle
+		color string
+	}
+	kept := map[thing]bool{}
 	for color, list := range byColor {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].size > list[j].size })
 		for _, r := range list[:min(most, len(list))] {
-			kept[r.Rect] = color
+			kept[thing{r.Rect, color}] = true
 		}
 	}
 	out := f
 	out.Blobs = nil
 	for _, b := range f.Blobs { // in their own order
-		if kept[b.Rect] == b.Color {
+		if kept[thing{b.Rect, b.Color}] {
 			out.Blobs = append(out.Blobs, b)
 		}
 	}
