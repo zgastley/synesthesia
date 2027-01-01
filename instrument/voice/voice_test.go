@@ -4,6 +4,7 @@
 package voice
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -211,5 +212,56 @@ func TestMPEChannelSharingPast15Voices(t *testing.T) {
 		if n != 1 {
 			t.Fatalf("15 voices should each have their own channel; channel %d has %d", ch, n)
 		}
+	}
+}
+
+// Without MPE a port's bend and mod wheel are shared, so what one note leaves
+// there is put back before the next, and when everything is silenced. A note
+// that's fading out isn't touched.
+func TestSharedBendDoesNotCarryOver(t *testing.T) {
+	center, down := []byte{0xE0, 0, 64}, []byte{0xB0, 1, 0}
+	sentAfter := func(out *fakeOut, n int, want []byte) int {
+		for i, s := range out.log[n:] {
+			if slices.Equal(s.msg, want) {
+				return i
+			}
+		}
+		return -1
+	}
+	out := &fakeOut{}
+	m := NewManager(out)
+	m.Play(t0, 1, "red", 60, 100, 0, false)
+	m.Express(1, 1, 2, 90)
+	n := len(out.log)
+	m.Release(1)
+	if sentAfter(out, n, center) >= 0 {
+		t.Error("the bend jumped while the note was fading out")
+	}
+	m.Play(t0, 2, "red", 64, 100, 0, false)
+	on := sentAfter(out, n, []byte{0x90, 64, 100})
+	if b, w := sentAfter(out, n, center), sentAfter(out, n, down); b < 0 || b > on || w < 0 || w > on {
+		t.Errorf("the next note starts bent: %v", out.log[n:])
+	}
+	// Another note doesn't straighten one that's playing.
+	m.Express(2, 1, 2, 90)
+	n = len(out.log)
+	m.Play(t0, 3, "red", 67, 100, 0, false)
+	if sentAfter(out, n, center) >= 0 {
+		t.Error("a second note straightened the first")
+	}
+	n = len(out.log)
+	m.AllOff()
+	if sentAfter(out, n, center) < 0 || sentAfter(out, n, down) < 0 {
+		t.Errorf("silenced, but left bent: %v", out.log[n:])
+	}
+	// A bend that's a wire's by now is left to it.
+	m.Play(t0, 4, "red", 60, 100, 0, false)
+	m.Express(4, 1, 2, 0)
+	m.Release(4)
+	m.BendTaken("red")
+	n = len(out.log)
+	m.Play(t0, 5, "red", 60, 100, 0, false)
+	if sentAfter(out, n, center) >= 0 {
+		t.Error("a note undid a wire's bend")
 	}
 }
