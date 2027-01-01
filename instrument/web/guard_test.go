@@ -4,7 +4,9 @@
 package web
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +34,7 @@ func TestLocalOnly(t *testing.T) {
 		{"other site opens cameras", "GET", "/api/cameras", "localhost:8090", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
 		{"DNS rebinding", "GET", "/api/cameras", "evil.example:8090", map[string]string{"Sec-Fetch-Site": "same-origin"}, 403},
 	} {
-		r := httptest.NewRequest(c.method, c.path, nil)
+		r := cameInOn(httptest.NewRequest(c.method, c.path, nil), "192.168.1.20")
 		r.Host = c.host
 		for k, v := range c.header {
 			r.Header.Set(k, v)
@@ -43,6 +45,41 @@ func TestLocalOnly(t *testing.T) {
 			t.Errorf("%s: got %d, want %d", c.name, w.Code, c.want)
 		}
 	}
+}
+
+// On a LAN anyone can say what a .local name points to, so one that leads back
+// to this computer's own 127.0.0.1 may be someone else's page.
+func TestLocalNamesAreForTheNetwork(t *testing.T) {
+	h := localOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		host, at string
+		want     int
+	}{
+		{"studio.local:8090", "192.168.1.20", 200},
+		{"evil.local:8090", "127.0.0.1", 403},
+		{"evil.local:8090", "::1", 403},
+		{"evil.local:8090", "", 403}, // no telling
+		{"localhost:8090", "127.0.0.1", 200},
+		{"127.0.0.1:8090", "127.0.0.1", 200},
+	} {
+		r := httptest.NewRequest("GET", "/api/cameras", nil)
+		r.Host = c.host
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		if c.at != "" {
+			r = cameInOn(r, c.at)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s on %q: got %d, want %d", c.host, c.at, w.Code, c.want)
+		}
+	}
+}
+
+// cameInOn is r as the server gets it on one of this computer's addresses.
+func cameInOn(r *http.Request, ip string) *http.Request {
+	addr := &net.TCPAddr{IP: net.ParseIP(ip), Port: 8090}
+	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, addr))
 }
 
 func TestPageRulesAndBodyLimit(t *testing.T) {

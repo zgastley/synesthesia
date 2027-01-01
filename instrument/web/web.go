@@ -130,7 +130,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		st := s.Live.Status()
 		set := s.Store.Get()
-		var everything []live.Track
+		everything := []live.Track{} // not nil: the page counts them
 		for _, t := range st.Tracks {
 			if live.HearsEverything(t) {
 				everything = append(everything, t)

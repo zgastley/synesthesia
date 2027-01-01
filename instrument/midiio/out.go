@@ -40,9 +40,13 @@ func New() *Out {
 }
 
 // Ports lists the system's MIDI output port names.
-func Ports() []string {
-	var names []string
-	for _, p := range midi.GetOutPorts() {
+func Ports() []string { return names(midi.GetOutPorts()) }
+
+// names is what ports are called: an empty list, not nil, if there are none,
+// since it's sent to the control page.
+func names[P drivers.Port](ports []P) []string {
+	names := make([]string, 0, len(ports))
+	for _, p := range ports {
 		names = append(names, p.String())
 	}
 	return names

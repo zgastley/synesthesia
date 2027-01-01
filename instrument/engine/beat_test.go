@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/zgastley/synesthesia/instrument/clock"
 	"github.com/zgastley/synesthesia/instrument/scene"
@@ -287,5 +288,35 @@ func TestHeldGlitchKeepsGoing(t *testing.T) {
 	r.run(seconds(8), func(int) []scene.Blob { return []scene.Blob{blob("Red", 300, 300, 100)} })
 	if at, _, _ := glitches(r); len(at) < 8 {
 		t.Errorf("only %d glitches in four bars: %v", len(at), at)
+	}
+}
+
+// A DAW that crashes, or a cable that's pulled, sends no Stop: its pulses just
+// end. The beat ends with them, and comes back when they do.
+func TestBeatStopsWhenTheClockItFollowsDoes(t *testing.T) {
+	r := beatRig(t, func(s *settings.Settings) { s.Tempo.Mode = settings.TempoFollow })
+	r.step() // starts following
+	r.eng.Clock.ExtStart(r.now())
+	next := r.now()
+	hits := func(secs float64, pulses bool) int {
+		before := len(r.out.noteOns())
+		for range seconds(secs) {
+			for ; pulses && !next.After(r.now()); next = next.Add(time.Minute / 120 / clock.PPQ) {
+				r.eng.Clock.ExtTick(next)
+			}
+			r.step()
+		}
+		return len(r.out.noteOns()) - before
+	}
+	if n := hits(4, true); n < 10 {
+		t.Fatalf("%d hits in two bars of someone else's clock", n)
+	}
+	hits(0.6, false) // what was lined up already
+	if n := hits(4, false); n != 0 {
+		t.Errorf("%d hits after the pulses ended", n)
+	}
+	next = r.now()
+	if n := hits(4, true); n < 10 {
+		t.Errorf("%d hits in two bars once they were back", n)
 	}
 }

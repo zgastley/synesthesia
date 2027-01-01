@@ -1186,6 +1186,17 @@ function whyNot(name, others) {
   return '';
 }
 
+// freeName is a name for a new layer that goes with the others'. Next to one
+// called "Layer" no "Layer 2" will do, but "Layer2" does. Every name taken
+// rules out one number at most, so there's always one left.
+function freeName(from, others) {
+  const last = from + others.length + settings.colors.length;
+  for (const gap of [' ', '']) {
+    for (let n = from; n <= last; n++) if (!whyNot(`Layer${gap}${n}`, others)) return `Layer${gap}${n}`;
+  }
+  return `Layer${last + 1}`;
+}
+
 // cleanStack checks a stack from outside: a link, a file, or an old visit.
 function cleanStack(stack) {
   const list = Array.isArray(stack?.layers) ? stack.layers.filter((l) => l?.settings && typeof l.settings === 'object').slice(0, MOST_LAYERS) : [];
@@ -1197,7 +1208,7 @@ function cleanStack(stack) {
     const id = Number.isInteger(l.id) && l.id > 0 && l.id < 10000 && !ids.has(l.id) ? l.id : Math.max(i, ...ids) + 1;
     ids.add(id);
     let name = String(l.name || '').trim();
-    for (let n = id; whyNot(name, names); n++) name = `Layer ${n}`;
+    if (whyNot(name, names)) name = freeName(id, names);
     names.push(name);
     const from = ['canvas', 'camera', 'photo'].includes(l.from) ? l.from : 'canvas';
     return {
@@ -1312,10 +1323,8 @@ async function addLayer(back, blank) {
   if (back?.own !== undefined && settings.wires === back.now) await window.platform.api('PATCH', '/api/settings', { wires: back.own });
   setAside();
   const id = Math.max(...layers.map((l) => l.id)) + 1;
-  let n = id;
-  while (layers.some((l) => token(l.name) === `layer_${n}`)) n++;
   const l = back ? Object.assign(back.l, { synth: null, fader: null, isNew: true, shapes: new Map(), asked: 0 }) : {
-    ...front, id, name: `Layer ${n}`, level: 1, muted: false, solo: false, synth: null, fader: null, isNew: front.from === 'camera',
+    ...front, id, name: freeName(id, layers.map((x) => x.name)), level: 1, muted: false, solo: false, synth: null, fader: null, isNew: front.from === 'camera',
     ...structuredClone({ settings, sound: front.sound, drawing: board.shapes }), shapes: new Map(), past: [], pasts: new Map(), solo1: [],
     from: front.from === 'camera' ? 'canvas' : front.from, scenes: { ...front.scenes, befores: [] },
   };
@@ -1438,6 +1447,7 @@ window.platform.layers = {
     removed = { l, at: i, wires: song.wires, boxes: song.boxes };
     if (l === front) await toFront(layers[i ? i - 1 : 1]);
     layers = layers.filter((x) => x !== l);
+    endNotes(l); // the worker ends them too, but what it says about a layer that's gone isn't heard
     const left = without(l, song.wires);
     if (left !== song.wires) {
       song.wires = left;
@@ -1455,6 +1465,7 @@ window.platform.layers = {
       removed.own = settings.wires;
       song.synth?.close();
       song.fader?.disconnect();
+      endNotes(song);
       song = null;
       if (back) await window.platform.api('PATCH', '/api/settings', { wires: [settings.wires, back].filter(Boolean).join('\n') });
       removed.now = settings.wires; // if they're changed after this, Undo leaves them
@@ -2960,6 +2971,10 @@ function letGo(key) {
   held.delete(key);
   if (![...held.values()].some((x) => x.out === h.out && x.status === h.status && x.a === h.a)) h.out.send([h.status & 0x0f | 0x80, h.a, 0]);
 }
+// endNotes ends what a layer has on at the ports.
+function endNotes(l) {
+  for (const [key, h] of held) if (h.layer === l) letGo(key);
+}
 function sendMidi({ port, status, a, b }, l) {
   const [set, snd, solos] = l === front ? [settings, sound, solo] : [l.settings, l.sound, l.solo1 || []];
   const out = midi && midiPort(port);
@@ -3025,10 +3040,21 @@ $('settings-file').onchange = async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    const was = JSON.stringify(alone());
+    const was = { settings: alone(), layer: front.id, ...(song && { own: settings.wires, song: song.wires }) };
     const next = await ask('PUT', '/api/settings', JSON.parse(await file.text()));
+    // It's the open layer's. With more of them, its wires for the whole song go
+    // to Master, in place of the ones about this layer there.
+    settings = next;
+    shareSong();
+    if (song) {
+      const [between, whole] = splitWires(song.wires);
+      const kept = without(front, whole);
+      const more = toSong(front, splitWires(next.wires)[1]).split('\n').filter((line) => !kept.split('\n').includes(line));
+      Object.assign(song, { wires: [between, kept, ...more].filter((t) => t.trim()).join('\n'), code: '' });
+    }
     store.set(SETTINGS_KEY, JSON.stringify(next));
-    store.set(BEFORE_FILE, was);
+    store.set(BEFORE_FILE, JSON.stringify(was));
+    keepNow(); // or the layers as they were would be put back over it
     location.reload(); // the panel reads the new settings from the start
   } catch (err) {
     $('file-note').textContent = err instanceof SyntaxError ? "That isn't a Synesthesia settings file." : err.message;
@@ -3042,7 +3068,14 @@ function offerBack() {
   const button = (text, onclick) => Object.assign(document.createElement('button'), { type: 'button', className: 'chip-btn', textContent: text, onclick });
   const done = () => { try { localStorage.removeItem(BEFORE_FILE); } catch { /* nothing kept */ } notice.hidden = true; };
   notice.replaceChildren('Your settings file is loaded. ', button('Go back', async () => {
-    await window.platform.api('PUT', '/api/settings', JSON.parse(was));
+    const got = JSON.parse(was);
+    const { settings: before, layer, own, song: wires } = got.settings ? got : { settings: got }; // it used to be just the settings
+    if (layers.some((l) => l.id === layer)) await window.platform.layers.select(layer);
+    if (song && wires !== undefined) {
+      Object.assign(song, { wires, code: '' });
+      before.wires = own;
+    }
+    await window.platform.api('PUT', '/api/settings', before);
     done();
     location.reload();
   }), ' ', button('Keep it', done));

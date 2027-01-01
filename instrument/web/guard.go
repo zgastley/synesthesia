@@ -16,7 +16,7 @@ import (
 // its own domain name at 127.0.0.1) read camera snapshots.
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !trustedHost(r.Host) {
+		if !trustedHost(r) {
 			http.Error(w, "open this page by its localhost or IP address", http.StatusForbidden)
 			return
 		}
@@ -40,14 +40,25 @@ const (
 	maxBody   = 1 << 20
 )
 
-// trustedHost accepts localhost, IP addresses and .local names (for -addr on
-// a LAN), but not ordinary domain names, which an attacker could point here.
-func trustedHost(host string) bool {
+// trustedHost accepts localhost, IP addresses and, from the network, .local
+// names (for -addr on a LAN), but not ordinary domain names, which an attacker
+// could point here. Anyone on the same network can do that with a .local name
+// too, so those don't count on 127.0.0.1, where the panel is unless it's been
+// opened to the network.
+func trustedHost(r *http.Request) bool {
+	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.ToLower(strings.Trim(host, "[]"))
-	return host == "localhost" || strings.HasSuffix(host, ".local") || net.ParseIP(host) != nil
+	return host == "localhost" || net.ParseIP(host) != nil || strings.HasSuffix(host, ".local") && fromNetwork(r)
+}
+
+// fromNetwork reports whether a request came in on one of this computer's
+// network addresses, and not its own 127.0.0.1.
+func fromNetwork(r *http.Request) bool {
+	addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	return ok && !addr.IP.IsLoopback()
 }
 
 // crossSite reports whether a browser sent the request for a page from
