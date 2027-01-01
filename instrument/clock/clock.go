@@ -81,6 +81,19 @@ func (c *Clock) Running() bool {
 	return c.running
 }
 
+// stallAfter is how long a followed clock can go without a pulse before it
+// counts as gone. Even at 20 BPM they come every 125 ms.
+const stallAfter = 250 * time.Millisecond
+
+// Stalled reports whether the clock is following a source that has gone quiet
+// without saying Stop, as when a DAW crashes. Beat holds still then, but
+// TimeOfBeat doesn't know.
+func (c *Clock) Stalled(t time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.following && c.running && t.Sub(c.anchorT) > stallAfter
+}
+
 // Following reports whether the clock is locked to an external source.
 func (c *Clock) Following() bool {
 	c.mu.Lock()

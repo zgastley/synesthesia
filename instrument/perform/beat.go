@@ -125,7 +125,7 @@ func (b *Beat) Again() { b.last = time.Time{}; b.next = math.MinInt32 }
 func (b *Beat) Step(now time.Time, s *settings.Settings, clk *clock.Clock, w wires.Controls, voices *voice.Manager, stopped bool) {
 	asked := w.Fills != b.fills && w.Fills > 0
 	b.fills = w.Fills
-	if s.Beat.Style == settings.BeatOff || stopped || !clk.Running() || clk.BPM() <= 0 {
+	if s.Beat.Style == settings.BeatOff || stopped || !clk.Running() || clk.Stalled(now) || clk.BPM() <= 0 {
 		b.on, b.fillEnd = false, math.MinInt32
 		return
 	}
