@@ -207,3 +207,36 @@ func TestBandHitJustAfterAStepPlaysAtOnce(t *testing.T) {
 		t.Errorf("%d played at once and %d waited; want some of each", atOnce, waited)
 	}
 }
+
+// Making a part's short notes long ones while it plays: they're held from then
+// on, and every one ends with the object, also those a bigger chord added.
+func TestBandShortNotesMadeLongEndWithTheObject(t *testing.T) {
+	green := func(int) []scene.Blob { return []scene.Blob{blob("Green", 0.5, 0.5, 150)} }
+	length := func(ms int) func(*settings.Settings) {
+		return func(s *settings.Settings) {
+			part := s.PartFor(settings.RolePad)
+			part.NoteLengthMs = ms
+			s.Band.Parts = map[string]settings.Part{settings.RolePad: part}
+		}
+	}
+	r := bandRig(t, func(s *settings.Settings) {
+		withCompose("C Cmaj7")(s)
+		length(100)(s)
+	})
+	r.run(seconds(1), green)
+	if err := r.store.Update(length(0)); err != nil {
+		t.Fatal(err)
+	}
+	r.run(seconds(0.9), green)
+	if n := len(r.eng.Voices.Sounding()); n != 3 {
+		t.Errorf("%d notes held once they're long, want the chord's 3", n)
+	}
+	r.run(seconds(1), green) // the bigger chord
+	if n := len(r.eng.Voices.Sounding()); n != 4 {
+		t.Errorf("%d notes held, want the bigger chord's 4", n)
+	}
+	r.run(seconds(1), nothing)
+	if left := r.eng.Voices.Sounding(); len(left) != 0 {
+		t.Errorf("the object left, but these play on: %v", left)
+	}
+}

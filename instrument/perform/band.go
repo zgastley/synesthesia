@@ -148,6 +148,11 @@ func (p *Performer) bandStop(id uint64) {
 // adding or dropping notes as the object moves or the harmony changes, and
 // moving exactly on a bar line when a chord change is due.
 func (p *Performer) bandHold(now time.Time, s *settings.Settings, clk *clock.Clock, part settings.Part, o track.Object, b *bandObj, hNow harmony, change time.Time, changeSoon bool) {
+	if !b.heldNotes { // its notes were short until now
+		at := partStart(now, clk, part)
+		p.bandPlay(now, at, s, part, o, b, p.pitches(s, part, b.role, p.harmonyAt(s, clk, at), o, b.zone))
+		return
+	}
 	want := p.pitches(s, part, b.role, hNow, o, b.zone)
 	if !slices.Equal(want, b.notes) && !p.anyScheduled(o.ID, len(b.notes)) {
 		vel := bandVelocity(s, part, o)
